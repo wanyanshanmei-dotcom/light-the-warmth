@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An interactive photograph that holds memories from different moments.">
+  <title>The Warmth We Keep · Shanmei Wanyan</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./portfolio.js"></script>
+</head>
+<body class="portfolio-page">
+  <header class="site-header shell">
+    <a class="wordmark" href="./index.html">Shanmei Wanyan</a>
+    <a class="quiet-link" href="./studio.html">Try the experience</a>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-copy">
+        <h1 id="title">The Warmth<br>We Keep</h1>
+        <p>One photograph can hold memories from many different days. Give a memory a place in the image, then return to it by touching the light.</p>
+      </div>
+      <figure class="cover">
+        <div class="artwork cover-art">
+          <canvas id="cover-canvas" role="img" aria-label="A stippled side-profile portrait of the artist’s family dog with one warm light."></canvas>
+        </div>
+        <figcaption>The artist’s family dog <span>Interactive photograph</span></figcaption>
+      </figure>
+      <div class="hero-action"><a class="button button-primary" href="./studio.html">Open the experience</a></div>
+    </section>
+    <section class="project-note" aria-label="About the project">
+      <h2>A place for a memory</h2>
+      <div>
+        <p>Choose a point in the photograph and attach another photo, a few words, or both. The light stays where you placed it. Its position can belong to an entirely different moment.</p>
+        <details>
+          <summary>Image and method credits</summary>
+          <p>The opening photograph comes from the artist’s family archive. A local <a href="https://developer.apple.com/documentation/vision/vngenerateforegroundinstancemaskrequest">Apple Vision subject mask</a> guides where its 3,600 dots go. The dog receives most of the dots, and a faint background preserves a sense of place. VoroPlex Example 10 was used to refine the placement offline.</p>
+          <p>The density rule adapts the <a href="https://github.com/math-code-art/tutorials/blob/main/voronoi-photo-mosaic/adaptive_sampling_art.ipynb">Math, Code &amp; Art adaptive sampling notebook</a> for light dots on a dark background. <a href="https://onlinelibrary.wiley.com/doi/10.1111/j.1467-8659.2008.01259.x">Feature-guided Image Stippling</a> is a related research precedent.</p>
+          <p>VoroPlex is by Jiayin Lu, Peihang Lin, Mucheng Zhu, Shanmei Wanyan, Ying Jiang, Chris H. Rycroft, and Chenfanfu Jiang. <a href="./assets/VoroPlex-LICENSE.txt">License and acknowledgments</a>.</p>
+          <p>The optional subject focus in the studio runs U²-Netp in your browser. <a href="./models/ATTRIBUTION.md">Model and runtime credits</a>.</p>
+          <p><a href="https://www.cs.ucdavis.edu/~ma/SIGGRAPH02/course23/notes/papers/Secord.pdf">Adrian Secord’s weighted Voronoi stippling paper</a> is a technical precedent. <a href="https://wiki.evilmadscientist.com/StippleGen">StippleGen</a> is a related tool.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
