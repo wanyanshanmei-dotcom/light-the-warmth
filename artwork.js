@@ -8,24 +8,44 @@ const lightPalette = Array.from({ length: 64 }, (_, index) => {
   return `rgb(${Math.round(62 + tone * 191)} ${Math.round(47 + tone * 175)} ${Math.round(33 + tone * 153)})`;
 });
 
-const softLightPalette = Array.from({ length: 64 }, (_, index) => {
-  const tone = (index / 63) ** 1.05;
-  return `rgb(${Math.round(47 + tone * 155)} ${Math.round(40 + tone * 129)} ${Math.round(32 + tone * 100)})`;
-});
-
 const paletteIndex = tone => Math.round(tone * 63);
 
+const stipplePalette = Array.from({ length: 64 }, (_, index) => {
+  const tone = index / 63;
+  return `rgb(${Math.round(50 + tone * 132)} ${Math.round(44 + tone * 119)} ${Math.round(35 + tone * 101)})`;
+});
+
+function drawToneField(context, field, width, height) {
+  const layer = document.createElement('canvas');
+  layer.width = field.width;
+  layer.height = field.height;
+  const layerContext = layer.getContext('2d');
+  const image = layerContext.createImageData(field.width, field.height);
+  const values = atob(field.data);
+  for (let index = 0; index < field.width * field.height; index += 1) {
+    image.data[index * 4] = 23 + values.charCodeAt(index * 3) * 141 / 255;
+    image.data[index * 4 + 1] = 19 + values.charCodeAt(index * 3 + 1) * 122 / 255;
+    image.data[index * 4 + 2] = 16 + values.charCodeAt(index * 3 + 2) * 103 / 255;
+    image.data[index * 4 + 3] = 255;
+  }
+  layerContext.putImageData(image, 0, 0);
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(layer, 0, 0, width, height);
+}
+
 function displayTone(artwork, point) {
+  // The exhibition layout was already graded for the family photograph.
+  if (!artwork.isExample && Number.isFinite(point.f)) return point.t * (0.07 + 0.93 * point.f);
   if (Number.isFinite(point.f)) return point.t * (0.13 + 0.87 * point.f);
-  // This falloff guides attention to the dog's face in the exhibition image.
   const distance = artwork.isExample ? Math.hypot((point.x - 0.32) / 0.43, (point.y - 0.48) / 0.72) : 0;
   const falloff = Math.max(0, Math.min(1, (distance - 0.62) / 0.70));
   return point.t * (1 - falloff * 0.60);
 }
 
-const subjectScale = point => 0.48 + 0.52 * (point.f ?? 1);
+let glowStamp;
 
 function makeGlow() {
+  if (glowStamp) return glowStamp;
   const stamp = document.createElement('canvas');
   stamp.width = stamp.height = 80;
   const context = stamp.getContext('2d');
@@ -35,7 +55,8 @@ function makeGlow() {
   glow.addColorStop(1, '#df9d5800');
   context.fillStyle = glow;
   context.fillRect(0, 0, 80, 80);
-  return stamp;
+  glowStamp = stamp;
+  return glowStamp;
 }
 
 function paintDot(context, x, y, radius, color) {
@@ -43,6 +64,19 @@ function paintDot(context, x, y, radius, color) {
   context.beginPath();
   context.arc(x, y, radius, 0, Math.PI * 2);
   context.fill();
+}
+
+function drawInkPortrait(context, artwork, width, height, spacing) {
+  context.fillStyle = '#f4ecdf';
+  context.fillRect(0, 0, width, height);
+  const dotScale = Math.max(2.5, Math.min(spacing, 17));
+  for (const point of artwork.points) {
+    const ink = (1 - point.t) * (0.035 + 0.965 * (point.f ?? 1));
+    context.globalAlpha = 0.10 + 0.88 * ink ** 0.58;
+    const radius = dotScale * (0.072 + 0.17 * ink ** 0.87);
+    paintDot(context, point.x * width, point.y * height, radius, '#332417');
+  }
+  context.globalAlpha = 1;
 }
 
 export async function loadExample() {
@@ -74,7 +108,7 @@ export function nearestPoint(artwork, x, y) {
   return index;
 }
 
-export function drawArtwork(canvas, artwork, lighting = 'memory') {
+export function drawArtwork(canvas, artwork) {
   const scale = 1600 / Math.max(artwork.width, artwork.height);
   const width = Math.max(1, Math.round(artwork.width * scale));
   const height = Math.max(1, Math.round(artwork.height * scale));
@@ -83,46 +117,74 @@ export function drawArtwork(canvas, artwork, lighting = 'memory') {
   const context = canvas.getContext('2d');
   const spacing = Math.sqrt(width * height / artwork.points.length);
   const dotScale = Math.min(spacing, 13.5);
-  const allLit = lighting === 'all';
-  const pointPalette = allLit ? softLightPalette : lighting === 'tonal' ? lightPalette : palette;
-
+  if (artwork.style === 'ink') {
+    drawInkPortrait(context, artwork, width, height, spacing);
+    drawMemoryLights(context, artwork, width, height, spacing, dotScale);
+    return;
+  }
+  const focused = !artwork.isExample && Number.isFinite(artwork.points[0]?.f);
+  const hasToneField = !!artwork.toneField;
+  const cells = 28;
+  const occupancy = focused && !hasToneField ? new Uint16Array(cells * cells) : null;
+  const cellIndex = ({ x, y }) => Math.min(cells - 1, Math.floor(x * cells))
+    + cells * Math.min(cells - 1, Math.floor(y * cells));
+  if (occupancy) {
+    for (const point of artwork.points) occupancy[cellIndex(point)] += 1;
+  }
+  const cellArea = width * height / (cells * cells);
   context.fillStyle = '#0d0f0c';
   context.fillRect(0, 0, width, height);
-  if (allLit) {
-    const stamp = makeGlow();
-    // Keep the halo close to each dot so nearby lights do not form an amber wash.
-    for (const point of artwork.points) {
-      const tone = displayTone(artwork, point);
-      const radius = Math.min(12, dotScale * (0.38 + tone * 0.60)) * subjectScale(point);
-      context.globalAlpha = (0.025 + tone * 0.105) * (0.20 + 0.80 * (point.f ?? 1));
-      context.drawImage(stamp, point.x * width - radius, point.y * height - radius, radius * 2, radius * 2);
-    }
-    context.globalAlpha = 1;
-  }
+  if (hasToneField) drawToneField(context, artwork.toneField, width, height);
   for (const point of artwork.points) {
     const tone = displayTone(artwork, point);
-    const radius = dotScale * (0.19 + tone * 0.31) * subjectScale(point);
-    paintDot(context, point.x * width, point.y * height, radius, pointPalette[paletteIndex(tone)]);
+    const focusScale = (focused ? 0.32 : 0.48) + (focused ? 0.68 : 0.52) * (point.f ?? 1);
+    let localScale = dotScale;
+    if (occupancy) {
+      const localSpacing = Math.sqrt(cellArea / occupancy[cellIndex(point)]);
+      localScale = 0.46 * dotScale + 0.54 * Math.min(dotScale, localSpacing);
+    }
+    const radius = localScale * (hasToneField ? 0.16 + tone * 0.19 : 0.19 + tone * 0.31) * focusScale;
+    const colors = hasToneField ? stipplePalette : palette;
+    paintDot(context, point.x * width, point.y * height, radius, colors[paletteIndex(tone)]);
   }
 
-  if (lighting !== 'memory') return;
+  drawMemoryLights(context, artwork, width, height, spacing, dotScale);
+}
+
+function drawMemoryLights(context, artwork, width, height, spacing, dotScale) {
   const points = artwork.memories.map(memory => artwork.points[memory.point]);
   if (!points.length) return;
 
   const stamp = makeGlow();
-  // Compress halo overlap as the number of saved memories grows.
-  const glowStrength = Math.min(1, Math.sqrt(32 / points.length));
-  const radius = Math.max(4, Math.min(42, Math.max(14, spacing * 4)) * glowStrength);
-  const coreRadius = Math.max(2, dotScale * 0.49);
+  // Small fields of light can overlap, so taper their influence as memories accumulate.
+  const lightStrength = 1 / Math.sqrt(1 + (points.length - 1) / 12);
+  const radius = Math.min(22, spacing * 1.8) * (0.48 + 0.52 * lightStrength);
+  context.globalAlpha = 0.32 * lightStrength;
   for (const point of points) {
     const x = point.x * width;
     const y = point.y * height;
-    context.globalAlpha = glowStrength;
     context.drawImage(stamp, x - radius, y - radius, radius * 2, radius * 2);
   }
-  context.globalAlpha = 1;
-  for (const point of points) {
-    const denseLight = displayTone(artwork, point) * (1 - glowStrength) + glowStrength;
-    paintDot(context, point.x * width, point.y * height, coreRadius, lightPalette[paletteIndex(denseLight)]);
+  if (artwork.style === 'ink') {
+    for (const point of points) {
+      const focus = (0.3 + 0.7 * (1 - point.t)) * (0.2 + 0.8 * (point.f ?? 1));
+      const x = point.x * width;
+      const y = point.y * height;
+      const core = Math.max(1.5, dotScale * (0.20 + 0.13 * lightStrength));
+      context.globalAlpha = lightStrength + (1 - lightStrength) * 0.63 * focus;
+      paintDot(context, x, y, core, '#a25226');
+      paintDot(context, x, y, core * 0.52, '#ffe0a4');
+    }
+    context.globalAlpha = 1;
+    return;
   }
+  for (const point of points) {
+    const tone = displayTone(artwork, point);
+    const coreTone = tone * 0.7 + 0.19 + 0.1 * lightStrength;
+    const focus = 1 - (1 - lightStrength) * (1 - (point.f ?? 1));
+    const coreRadius = Math.max(1.5, dotScale * (0.26 + 0.16 * tone + 0.09 * lightStrength)) * (0.5 + 0.5 * focus);
+    context.globalAlpha = (0.46 + 0.48 * lightStrength) * (0.46 + 0.54 * focus);
+    paintDot(context, point.x * width, point.y * height, coreRadius, lightPalette[paletteIndex(coreTone)]);
+  }
+  context.globalAlpha = 1;
 }

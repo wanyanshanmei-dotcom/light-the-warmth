@@ -28,10 +28,6 @@ let keyboardTarget = { x: 0.5, y: 0.5 };
 let gesture = null;
 let draftRequest = 0;
 let artworkOnCanvas = null;
-let lighting = 'memory';
-let lightingOnCanvas = null;
-
-const lightingButtons = { 'saved-lights': 'memory', 'all-lights': 'all', 'tonal-lights': 'tonal' };
 
 const current = () => mode === 'example' ? example : personal;
 const activeMemory = () => current()?.memories.find(memory => memory.point === selected);
@@ -66,7 +62,7 @@ function setBusy(value) {
   busy = value;
   stage.setAttribute('aria-busy', String(value));
   for (const id of ['example-button', 'personal-button', 'choose-photo', 'add-memory', 'edit-memory',
-    'save-memory', 'cancel-memory', 'delete-memory', 'replace-photo', 'export-backup', 'import-backup', 'focus-subject']) {
+    'save-memory', 'cancel-memory', 'delete-memory', 'refresh-photo', 'replace-photo', 'export-backup', 'import-backup', 'focus-subject']) {
     get(id).disabled = value;
   }
   get('save-memory').disabled = value || preparingPhoto;
@@ -155,17 +151,13 @@ function render() {
   const artwork = current();
   const memory = activeMemory();
   const isPersonal = mode === 'personal';
-  const studyingLight = mode === 'example' && lighting !== 'memory';
   get('example-button').setAttribute('aria-pressed', String(!isPersonal));
   get('personal-button').setAttribute('aria-pressed', String(isPersonal));
   layer.hidden = !artwork;
   get('empty').hidden = !!artwork || !isPersonal;
   get('stage-tools').hidden = !artwork;
-  get('lighting-study').hidden = isPersonal || !artwork;
-  for (const [button, value] of Object.entries(lightingButtons)) {
-    get(button).setAttribute('aria-pressed', String(lighting === value));
-  }
   get('local-tools').hidden = !isPersonal;
+  get('refresh-photo').hidden = !artwork || panel === 'edit';
   get('replace-photo').hidden = !artwork;
   get('export-backup').hidden = !artwork;
   stage.dataset.picking = String(picking);
@@ -175,13 +167,12 @@ function render() {
   if (!cursor.hidden) position(cursor, artwork.points[selected]);
   if (artwork) {
     stage.style.setProperty('--image-ratio', String(artwork.width / artwork.height));
-    if (artwork !== artworkOnCanvas || lighting !== lightingOnCanvas) {
-      drawArtwork(canvas, artwork, lighting);
+    if (artwork !== artworkOnCanvas) {
+      drawArtwork(canvas, artwork);
       artworkOnCanvas = artwork;
-      lightingOnCanvas = lighting;
     }
   }
-  renderMarkers(studyingLight ? null : artwork);
+  renderMarkers(artwork);
   const showReading = panel === 'read' && !!memory;
   get('overview').hidden = panel !== 'overview';
   get('reading').hidden = !showReading;
@@ -192,12 +183,10 @@ function render() {
   get('overview-note').textContent = isPersonal
     ? picking ? 'Choose a point in the photograph. Zoom in for a more precise placement.'
       : artwork ? 'Light a point with a photo, a note, or both.' : 'Choose a photograph, then place memories anywhere in it.'
-    : lighting === 'all' ? 'Every point has a soft, warm glow shaped by the photograph’s tones.'
-      : lighting === 'tonal' ? 'Every point glows at a level set by the photograph’s tones.'
-        : 'The artist’s family dog. Select the light to preview how a memory opens.';
+    : 'The artist’s family dog. Select the light to preview how a memory opens.';
   get('stage-help').textContent = picking
     ? 'Choose a point. With the keyboard, use the arrow keys and Enter.'
-    : isPersonal || studyingLight ? 'Zoom in and drag to move around the image.' : 'Select the light to open the example.';
+    : isPersonal ? 'Zoom in and drag to move around the image.' : 'Select the light to open the example.';
   if (showReading) {
     get('reading-title').textContent = memory.id === 'demo' ? 'Preview memory' : 'Memory';
     get('reading-text').textContent = memory.text;
@@ -210,7 +199,6 @@ function render() {
 
 function changeMode(next) {
   mode = next;
-  lighting = 'memory';
   panel = 'overview';
   picking = false;
   selected = null;
@@ -422,21 +410,28 @@ get('remove-photo').addEventListener('click', () => {
   updateAttachment();
 });
 
-get('main-photo').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  event.target.value = '';
+async function prepareArtwork(file, previous = null) {
   if (!file || busy) return;
   const focusSubject = get('focus-subject').checked;
   setBusy(true);
   message('Preparing your photograph…');
   try {
-    const photo = await validatePhoto(file);
-    const sampled = await samplePhoto(photo, { focusSubject });
-    const next = { ...sampled, photo, memories: [] };
+    const photo = previous ? file : await validatePhoto(file);
+    const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
+    const sampled = await samplePhoto(photo, { focusSubject, anchors });
+    const firstAnchor = sampled.points.length - anchors.length;
+    const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
+    const next = { ...sampled, photo, memories };
     await saveArtwork(next);
     personal = next;
     changeMode('personal');
-    if (focusSubject) message(sampled.points[0]?.f === undefined ? 'The full photograph is ready.' : 'Subject in focus.');
+    if (focusSubject && sampled.points[0]?.f === undefined) {
+      message('Subject focus was unavailable, so the full photograph is shown.');
+    } else if (previous) {
+      message('Photograph updated. Saved memories are in the same places.');
+    } else if (focusSubject) {
+      message('Subject in focus.');
+    }
     setBusy(false);
     get('add-memory').focus({ preventScroll: true });
   } catch (error) {
@@ -444,6 +439,12 @@ get('main-photo').addEventListener('change', async event => {
   } finally {
     setBusy(false);
   }
+}
+
+get('main-photo').addEventListener('change', event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  void prepareArtwork(file);
 });
 
 get('backup-file').addEventListener('change', async event => {
@@ -490,6 +491,9 @@ get('export-backup').addEventListener('click', async () => {
 get('example-button').addEventListener('click', () => changeMode('example'));
 get('personal-button').addEventListener('click', () => changeMode('personal'));
 get('choose-photo').addEventListener('click', () => get('main-photo').click());
+get('refresh-photo').addEventListener('click', () => {
+  if (mode === 'personal' && personal && panel !== 'edit') void prepareArtwork(personal.photo, personal);
+});
 get('replace-photo').addEventListener('click', () => {
   if (personal?.memories.length && !window.confirm('Choose a new photograph? This will replace the current photograph and its memories.')) return;
   get('main-photo').click();
@@ -515,14 +519,6 @@ get('delete-memory').addEventListener('click', () => {
 get('zoom-in').addEventListener('click', () => changeZoom(zoom * 1.45));
 get('zoom-out').addEventListener('click', () => changeZoom(zoom / 1.45));
 get('zoom-reset').addEventListener('click', resetView);
-for (const [button, value] of Object.entries(lightingButtons)) {
-  get(button).addEventListener('click', () => {
-    lighting = value;
-    selected = null;
-    panel = 'overview';
-    render();
-  });
-}
 new ResizeObserver(applyView).observe(stage);
 
 setBusy(true);

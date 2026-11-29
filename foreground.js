@@ -1,31 +1,40 @@
-// U²-Netp saliency inference. The worker and all model assets use relative URLs.
-const SIDE = 320;
+import { detectFaceLandmarks } from './face-landmarks.js';
+
+// Photography stays inside the worker. Models are served alongside the studio.
+const human = { file: 'pphumanseg.onnx', side: 192 };
+const saliency = { file: 'u2netp.onnx', side: 320 };
+const faceDetector = { file: 'face_detection_yunet_2026may.onnx', optional: true };
+const emptyFocus = { mask: null, faces: [] };
 const channels = [0, 1, 2];
 const mean = [0.485, 0.456, 0.406];
 const deviation = [0.229, 0.224, 0.225];
 const assetDirectory = new URL('./models/', import.meta.url);
 
-let sessionPromise;
+let runtimePromise;
+const sessions = new Map();
 
-function loadModel() {
-  sessionPromise ??= (async () => {
-    const ort = await import('./models/ort.wasm.min.mjs');
+function loadModel({ file, optional }) {
+  if (sessions.has(file)) return sessions.get(file);
+  const promise = (async () => {
+    runtimePromise ??= import('./models/ort.wasm.min.mjs');
+    const ort = await runtimePromise;
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = assetDirectory.href;
-    const response = await fetch(new URL('u2netp.onnx', assetDirectory));
+    const signal = optional ? AbortSignal.timeout?.(4500) : undefined;
+    const response = await fetch(new URL(file, assetDirectory), { signal });
     if (!response.ok) throw new Error('The foreground model could not be loaded.');
     const model = new Uint8Array(await response.arrayBuffer());
     const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
     return { ort, session };
   })().catch(error => {
-    sessionPromise = undefined;
+    sessions.delete(file);
     throw error;
   });
-  return sessionPromise;
+  sessions.set(file, promise);
+  return promise;
 }
 
-// Bilinear, pixel-centered resampling. The model expects a stretched 320 × 320 image.
-// Resize the resulting square mask back to the source dimensions with the same convention.
+// Resize to the model's square input, then restore the mask to the original aspect ratio.
 function resizeBilinear(data, width, height, targetWidth, targetHeight, stride) {
   const output = new Float32Array(targetWidth * targetHeight * stride);
   for (let y = 0; y < targetHeight; y += 1) {
@@ -51,9 +60,11 @@ function resizeBilinear(data, width, height, targetWidth, targetHeight, stride) 
   return output;
 }
 
-async function inferForeground({ width, height, data }) {
-  const pixelCount = SIDE * SIDE;
-  const rgba = resizeBilinear(data, width, height, SIDE, SIDE, 4);
+async function inferModel(pixels, model) {
+  const { width, height, data } = pixels;
+  const { side } = model;
+  const pixelCount = side * side;
+  const rgba = resizeBilinear(data, width, height, side, side, 4);
   const minima = [255, 255, 255];
   const maxima = [0, 0, 0];
   const input = new Float32Array(pixelCount * 3);
@@ -71,45 +82,71 @@ async function inferForeground({ width, height, data }) {
   const maximum = Math.max(...maxima);
   for (const channel of channels) {
     for (let index = channel * pixelCount; index < (channel + 1) * pixelCount; index += 1) {
-      input[index] = (input[index] / maximum - mean[channel]) / deviation[channel];
+      input[index] = model === human
+        ? input[index] / 127.5 - 1
+        : (input[index] / maximum - mean[channel]) / deviation[channel];
     }
   }
 
-  const { ort, session } = await loadModel();
-  const inputTensor = new ort.Tensor('float32', input, [1, 3, SIDE, SIDE]);
+  const { ort, session } = await loadModel(model);
+  const inputTensor = new ort.Tensor('float32', input, [1, 3, side, side]);
   const outputName = session.outputNames[0];
   const response = await session.run({ [session.inputNames[0]]: inputTensor }, [outputName]);
-  const output = response[outputName].data;
+  const probabilities = response[outputName].data;
+  // PPHumanSeg returns a background plane followed by a person plane.
+  const output = model === human ? probabilities.subarray(pixelCount) : probabilities;
   if (output.length !== pixelCount) return null;
+
   let low = Infinity;
   let high = -Infinity;
+  let foreground = 0;
+  let confident = 0;
   for (const value of output) {
     low = Math.min(low, value);
     high = Math.max(high, value);
+    foreground += Number(value >= 0.5);
+    confident += Number(value >= 0.8);
   }
-  if (!Number.isFinite(low) || !Number.isFinite(high) || high < 0.55 || high - low < 0.35) {
-    return null;
+  if (!Number.isFinite(low) || !Number.isFinite(high)) return null;
+  if (model === human) {
+    const fraction = foreground / output.length;
+    if (fraction < 0.025 || fraction > 0.96 || confident < foreground * 0.60) return null;
+    // Preserve a feathered edge while suppressing weak background responses.
+    low = 0.18;
+    high = 0.86;
+  } else {
+    if (high < 0.55 || high - low < 0.35) return null;
   }
 
-  const mask = resizeBilinear(output, SIDE, SIDE, width, height, 1);
-  let foreground = 0;
+  const mask = resizeBilinear(output, side, side, width, height, 1);
+  let visible = 0;
   for (let index = 0; index < mask.length; index += 1) {
     const confidence = Math.max(0, Math.min(1, (mask[index] - low) / (high - low)));
     mask[index] = confidence * data[index * 4 + 3] / 255;
-    foreground += Number(mask[index] >= 0.5);
+    visible += Number(mask[index] >= 0.5);
   }
-  const fraction = foreground / mask.length;
-  return fraction >= 0.025 && fraction <= 0.93 ? mask : null;
+  const fraction = visible / mask.length;
+  return fraction >= 0.025 && fraction <= 0.96 ? mask : null;
+}
+
+async function inferPhotoFocus(pixels, includeFaces) {
+  const people = await inferModel(pixels, human).catch(() => null);
+  const mask = people ?? await inferModel(pixels, saliency).catch(() => null);
+  const faces = includeFaces && people
+    ? await loadModel(faceDetector).then(model => detectFaceLandmarks(pixels, model)).catch(() => [])
+    : [];
+  return { mask, faces };
 }
 
 const inWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
+const supportsWorkers = typeof Worker === 'function';
 if (inWorker) {
   let queue = Promise.resolve();
   self.addEventListener('message', event => {
-    const { id, pixels } = event.data;
+    const { id, pixels, includeFaces } = event.data;
     queue = queue.then(async () => {
-      const mask = await inferForeground(pixels).catch(() => null);
-      self.postMessage({ id, mask }, mask ? [mask.buffer] : []);
+      const { mask, faces } = await inferPhotoFocus(pixels, includeFaces).catch(() => emptyFocus);
+      self.postMessage({ id, mask, faces }, mask ? [mask.buffer] : []);
     });
   });
 }
@@ -124,7 +161,7 @@ function closeWorker(current) {
   current.terminate();
   for (const { resolve, timer } of jobs.values()) {
     clearTimeout(timer);
-    resolve(null);
+    resolve(emptyFocus);
   }
   jobs.clear();
 }
@@ -137,7 +174,7 @@ function getWorker() {
     if (!job) return;
     clearTimeout(job.timer);
     jobs.delete(event.data.id);
-    job.resolve(event.data.mask);
+    job.resolve({ mask: event.data.mask, faces: event.data.faces ?? [] });
   });
   current.addEventListener('error', () => closeWorker(current));
   current.addEventListener('messageerror', () => closeWorker(current));
@@ -145,12 +182,11 @@ function getWorker() {
   return current;
 }
 
-/** Return a soft foreground mask aligned with the source ImageData, or null. */
-export async function getForeground(pixels) {
+async function requestFocus(pixels, includeFaces) {
   if (!pixels || !Number.isInteger(pixels.width) || !Number.isInteger(pixels.height)
     || pixels.width < 16 || pixels.height < 16 || pixels.width * pixels.height > 4_000_000
-    || pixels.data?.length !== pixels.width * pixels.height * 4) return null;
-  if (typeof Worker !== 'function') return inferForeground(pixels).catch(() => null);
+    || pixels.data?.length !== pixels.width * pixels.height * 4) return emptyFocus;
+  if (!supportsWorkers) return inferPhotoFocus(pixels, includeFaces).catch(() => emptyFocus);
   try {
     const current = getWorker();
     const id = ++nextId;
@@ -158,12 +194,23 @@ export async function getForeground(pixels) {
       const timer = setTimeout(() => closeWorker(current), 18_000);
       jobs.set(id, { resolve, timer });
       try {
-        current.postMessage({ id, pixels });
+        current.postMessage({ id, pixels, includeFaces });
       } catch {
         closeWorker(current);
       }
     });
   } catch {
-    return null;
+    return emptyFocus;
   }
+}
+
+/** Return a soft foreground mask aligned with the source ImageData, or null. */
+export async function getForeground(pixels) {
+  const { mask } = await requestFocus(pixels, false);
+  return mask;
+}
+
+/** Return the same foreground mask and optional normalized human facial landmarks. */
+export function getPhotoFocus(pixels) {
+  return requestFocus(pixels, true);
 }

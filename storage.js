@@ -87,6 +87,17 @@ function encodedSize(photo) {
   return size;
 }
 
+function normalizeToneField(field) {
+  const { width, height, data } = field ?? {};
+  const bytes = width * height * 3;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+    || width > 128 || height > 128 || typeof data !== 'string'
+    || data.length !== bytes * 4 / 3 || !/^[A-Za-z0-9+/]+$/.test(data)) {
+    throw new Error('The artwork has an invalid tone layer.');
+  }
+  return { width, height, data };
+}
+
 function normalizeArtwork(value, photoSize) {
   if (!value || !Number.isInteger(value.width) || !Number.isInteger(value.height)
     || value.width < 1 || value.height < 1
@@ -142,7 +153,10 @@ function normalizeArtwork(value, photoSize) {
     return { point, text, photo, id };
   });
 
-  return { photo: value.photo, width: value.width, height: value.height, points, memories };
+  const artwork = { photo: value.photo, width: value.width, height: value.height, points, memories };
+  if (value.toneField !== undefined) artwork.toneField = normalizeToneField(value.toneField);
+  if (value.style === 'ink') artwork.style = value.style;
+  return artwork;
 }
 
 export async function loadArtwork() {

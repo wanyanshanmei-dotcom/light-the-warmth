@@ -25,11 +25,6 @@
     <p id="status" class="status" role="status"></p>
     <div id="studio-body" class="studio-grid">
       <div class="stage-column">
-        <div id="lighting-study" class="lighting-study" role="group" aria-label="Lighting preview" hidden>
-          <button type="button" id="saved-lights" aria-pressed="true">Memory lights</button>
-          <button type="button" id="all-lights" aria-pressed="false">All points lit</button>
-          <button type="button" id="tonal-lights" aria-pressed="false">Tonal lighting</button>
-        </div>
         <div id="stage" class="artwork stage" role="group" aria-label="Stippled photograph" aria-busy="true">
           <div id="image-layer" class="image-layer">
             <canvas id="picture" role="img" aria-label="Photograph rendered as a field of dots"></canvas>
@@ -95,8 +90,9 @@
 
     <div id="local-tools" class="local-tools" hidden>
       <p>Saved in this browser.</p>
-      <label class="subject-setting"><input type="checkbox" id="focus-subject" checked> Focus on the subject in new photos</label>
+      <label class="subject-setting"><input type="checkbox" id="focus-subject" checked> Focus on the subject</label>
       <div class="action-row">
+        <button type="button" id="refresh-photo" class="text-button" hidden>Reprocess this photo</button>
         <button type="button" id="replace-photo" class="text-button">Choose another photo</button>
         <button type="button" id="export-backup" class="text-button">Download backup</button>
         <button type="button" id="import-backup" class="text-button">Restore backup</button>

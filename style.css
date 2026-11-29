@@ -173,9 +173,6 @@ button.memory-dot:focus-visible { box-shadow: inset 0 0 0 1px var(--gold); outli
 .stage-tools p, .local-tools p { color: var(--muted); font-size: .88rem; }
 .zoom-controls { display: flex; gap: .25rem; }
 .zoom-controls button { min-width: 44px; padding: .3rem .65rem; font-variant-numeric: tabular-nums; }
-.lighting-study { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .65rem; }
-.lighting-study button { padding-inline: .65rem; font-size: .88rem; }
-.lighting-study [aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
 .memory-panel { min-width: 0; padding-top: .25rem; }
 .memory-panel h2 { font-size: 1.85rem; line-height: 1.15; }
 .memory-panel p { margin-top: .8rem; overflow-wrap: anywhere; }
