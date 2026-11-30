@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Place your memories in a photograph.">
   <title>Experience · The Warmth We Keep</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./studio.js"></script>
+  <link rel="stylesheet" href="./style.css?v=20261130">
+  <script type="module" src="./studio.js?v=20261130"></script>
 </head>
 <body class="studio-page">
   <header class="site-header shell">
@@ -29,7 +29,7 @@
           <div id="image-layer" class="image-layer">
             <canvas id="picture" role="img" aria-label="Photograph rendered as a field of dots"></canvas>
             <div id="markers" class="markers"></div>
-            <span id="cursor" class="point-cursor" hidden></span>
+            <span id="cursor" class="point-cursor" aria-hidden="true" hidden></span>
           </div>
           <div id="empty" class="empty" hidden>
             <p>Start with a photo you want to revisit.</p>
@@ -51,7 +51,6 @@
           <h2 id="overview-title">The artist’s example</h2>
           <p id="overview-note">The artist’s family dog. Select the light to see how a memory opens.</p>
           <button type="button" id="add-memory" class="button-primary" hidden>Add a memory</button>
-          <button type="button" id="cancel-picking" class="text-button" hidden>Cancel selection</button>
         </section>
         <section id="reading" hidden>
           <div class="memory-heading">
@@ -65,7 +64,7 @@
           </div>
         </section>
         <form id="memory-form" hidden>
-          <h2 id="form-title">Light this point</h2>
+          <h2 id="form-title">Add a memory</h2>
           <label class="field-label" for="memory-text">Add a note</label>
           <textarea id="memory-text" rows="4" maxlength="4000"></textarea>
           <label class="field-label" for="memory-file">Add a photo</label>
@@ -76,7 +75,7 @@
           </div>
           <p id="form-error" class="status" role="alert"></p>
           <div class="action-row">
-            <button type="submit" id="save-memory" class="button-primary">Light this point</button>
+            <button type="submit" id="save-memory" class="button-primary">Light the next dot</button>
             <button type="button" id="cancel-memory">Cancel</button>
             <button type="button" id="delete-memory" class="text-button" hidden>Delete memory</button>
           </div>
@@ -92,11 +91,12 @@
       <p>Saved in this browser.</p>
       <label class="subject-setting"><input type="checkbox" id="focus-subject" checked> Focus on the subject</label>
       <div class="action-row">
-        <button type="button" id="refresh-photo" class="text-button" hidden>Reprocess this photo</button>
+        <button type="button" id="refresh-photo" class="text-button" hidden aria-describedby="refresh-hint">Reprocess this photo</button>
         <button type="button" id="replace-photo" class="text-button">Choose another photo</button>
         <button type="button" id="export-backup" class="text-button">Download backup</button>
         <button type="button" id="import-backup" class="text-button">Restore backup</button>
       </div>
+      <p id="refresh-hint" hidden>Reprocessing redraws your photo with the current portrait settings and keeps your saved memories in place.</p>
     </div>
     <input type="file" id="main-photo" accept="image/*" hidden>
     <input type="file" id="backup-file" accept=".json,application/json" hidden>

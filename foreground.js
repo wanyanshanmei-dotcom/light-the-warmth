@@ -132,7 +132,8 @@ async function inferModel(pixels, model) {
 async function inferPhotoFocus(pixels, includeFaces) {
   const people = await inferModel(pixels, human).catch(() => null);
   const mask = people ?? await inferModel(pixels, saliency).catch(() => null);
-  const faces = includeFaces && people
+  // A tight portrait can cover too much of the image to produce a useful foreground mask.
+  const faces = includeFaces
     ? await loadModel(faceDetector).then(model => detectFaceLandmarks(pixels, model)).catch(() => [])
     : [];
   return { mask, faces };

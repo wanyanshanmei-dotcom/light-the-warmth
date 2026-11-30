@@ -1,6 +1,6 @@
-import { drawArtwork, loadExample, nearestPoint } from './artwork.js';
-import { samplePhoto } from './stipple.js';
-import { loadArtwork, makeBackup, readBackup, saveArtwork, validatePhoto } from './storage.js';
+import { drawArtwork, loadExample } from './artwork.js';
+import { samplePhoto } from './stipple.js?v=20261130';
+import { loadArtwork, makeBackup, readBackup, saveArtwork, validatePhoto } from './storage.js?v=20261130';
 
 const get = id => document.getElementById(id);
 const stage = get('stage');
@@ -19,12 +19,10 @@ let selected = null;
 let draftPhoto = null;
 let draftUrl = null;
 let readingUrl = null;
-let picking = false;
 let busy = false;
 let preparingPhoto = false;
 let zoom = 1;
 let offset = { x: 0, y: 0 };
-let keyboardTarget = { x: 0.5, y: 0.5 };
 let gesture = null;
 let draftRequest = 0;
 let artworkOnCanvas = null;
@@ -106,7 +104,6 @@ function resetView() {
 function openMemory(point) {
   if (busy || panel === 'edit') return;
   selected = point;
-  picking = false;
   panel = 'read';
   render();
   get('close-memory').focus({ preventScroll: true });
@@ -158,12 +155,10 @@ function render() {
   get('stage-tools').hidden = !artwork;
   get('local-tools').hidden = !isPersonal;
   get('refresh-photo').hidden = !artwork || panel === 'edit';
+  get('refresh-hint').hidden = get('refresh-photo').hidden;
   get('replace-photo').hidden = !artwork;
   get('export-backup').hidden = !artwork;
-  stage.dataset.picking = String(picking);
-  if (picking) stage.tabIndex = 0;
-  else stage.removeAttribute('tabindex');
-  cursor.hidden = !artwork || selected === null || (!picking && panel !== 'edit');
+  cursor.hidden = !artwork || selected === null || panel !== 'edit';
   if (!cursor.hidden) position(cursor, artwork.points[selected]);
   if (artwork) {
     stage.style.setProperty('--image-ratio', String(artwork.width / artwork.height));
@@ -177,16 +172,15 @@ function render() {
   get('overview').hidden = panel !== 'overview';
   get('reading').hidden = !showReading;
   form.hidden = panel !== 'edit';
-  get('add-memory').hidden = !isPersonal || !artwork || picking;
-  get('cancel-picking').hidden = !picking;
+  get('add-memory').hidden = !isPersonal || !artwork || artwork.memories.length === artwork.points.length;
   get('overview-title').textContent = isPersonal ? 'Your photograph' : 'The artist’s example';
   get('overview-note').textContent = isPersonal
-    ? picking ? 'Choose a point in the photograph. Zoom in for a more precise placement.'
-      : artwork ? 'Light a point with a photo, a note, or both.' : 'Choose a photograph, then place memories anywhere in it.'
+    ? !artwork ? 'Choose a photograph you want to revisit.'
+      : artwork.memories.length === artwork.points.length ? 'Every dot is lit. Open a light to revisit its memory.'
+        : 'Add a note, a photo, or both. Each new memory lights the next dot from left to right.'
     : 'The artist’s family dog. Select the light to preview how a memory opens.';
-  get('stage-help').textContent = picking
-    ? 'Choose a point. With the keyboard, use the arrow keys and Enter.'
-    : isPersonal ? 'Zoom in and drag to move around the image.' : 'Select the light to open the example.';
+  get('stage-help').textContent = isPersonal
+    ? 'Zoom in and drag to move around the image.' : 'Select the light to open the example.';
   if (showReading) {
     get('reading-title').textContent = memory.id === 'demo' ? 'Preview memory' : 'Memory';
     get('reading-text').textContent = memory.text;
@@ -200,7 +194,6 @@ function render() {
 function changeMode(next) {
   mode = next;
   panel = 'overview';
-  picking = false;
   selected = null;
   clearDraft();
   message();
@@ -208,80 +201,59 @@ function changeMode(next) {
   render();
 }
 
-function startPicking() {
+function addMemory() {
   if (busy || !personal) return;
-  picking = true;
-  selected = null;
-  keyboardTarget = { x: 0.5, y: 0.5 };
-  render();
-  stage.focus({ preventScroll: true });
-  if (window.innerWidth <= 840) stage.scrollIntoView({ block: 'nearest' });
+  const occupied = new Set(personal.memories.map(memory => memory.point));
+  let next = null;
+  for (const [index, point] of personal.points.entries()) {
+    if (occupied.has(index)) continue;
+    const leftmost = next === null ? null : personal.points[next];
+    if (!leftmost || point.x < leftmost.x || (point.x === leftmost.x && point.y < leftmost.y)) {
+      next = index;
+    }
+  }
+  if (next === null) return;
+  resetView();
+  editPoint(next);
 }
 
 function editPoint(point) {
   selected = point;
   const memory = activeMemory();
-  picking = false;
   panel = 'edit';
   clearDraft();
   draftPhoto = memory?.photo ?? null;
   noteInput.value = memory?.text ?? '';
   updateAttachment();
-  get('form-title').textContent = memory ? 'Edit memory' : 'Light this point';
-  get('save-memory').textContent = memory ? 'Save changes' : 'Light this point';
+  get('form-title').textContent = memory ? 'Edit memory' : 'Add a memory';
+  get('save-memory').textContent = memory ? 'Save changes' : 'Light the next dot';
   get('delete-memory').hidden = !memory;
   render();
   noteInput.focus({ preventScroll: true });
   if (window.innerWidth <= 840) form.scrollIntoView({ block: 'nearest' });
 }
 
-function stagePoint(clientX, clientY) {
-  const rect = layer.getBoundingClientRect();
-  const x = (clientX - rect.left) / rect.width;
-  const y = (clientY - rect.top) / rect.height;
-  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
-  return nearestPoint(current(), x, y);
-}
-
 stage.addEventListener('pointerdown', event => {
-  if (busy || !current() || event.button !== 0 || event.target.closest('button')) return;
+  if (busy || !current() || zoom <= 1 || event.button !== 0 || event.target.closest('button')) return;
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: { ...offset }, moved: false };
-  if (zoom > 1) stage.setPointerCapture(event.pointerId);
+  stage.setPointerCapture(event.pointerId);
 });
 
 stage.addEventListener('pointermove', event => {
-  if (gesture?.id === event.pointerId && zoom > 1) {
-    const dx = event.clientX - gesture.x;
-    const dy = event.clientY - gesture.y;
-    gesture.moved ||= Math.hypot(dx, dy) > 5;
-    if (gesture.moved) {
-      stage.dataset.dragging = 'true';
-      offset = { x: gesture.origin.x + dx, y: gesture.origin.y + dy };
-      applyView();
-      return;
-    }
-  }
-  if (picking && !busy && event.pointerType !== 'touch' && current()) {
-    const point = stagePoint(event.clientX, event.clientY);
-    cursor.hidden = point === null;
-    if (point !== null) position(cursor, current().points[point]);
-  }
-});
-
-stage.addEventListener('pointerleave', () => {
-  if (picking) cursor.hidden = true;
-  if (zoom === 1) gesture = null;
+  if (gesture?.id !== event.pointerId || zoom <= 1) return;
+  const dx = event.clientX - gesture.x;
+  const dy = event.clientY - gesture.y;
+  gesture.moved ||= Math.hypot(dx, dy) > 5;
+  if (!gesture.moved) return;
+  stage.dataset.dragging = 'true';
+  offset = { x: gesture.origin.x + dx, y: gesture.origin.y + dy };
+  applyView();
 });
 
 stage.addEventListener('pointerup', event => {
   if (gesture?.id !== event.pointerId) return;
-  const { moved } = gesture;
   gesture = null;
   stage.dataset.dragging = 'false';
-  if (picking && !moved && !busy) {
-    const point = stagePoint(event.clientX, event.clientY);
-    if (point !== null) editPoint(point);
-  }
 });
 
 stage.addEventListener('pointercancel', () => {
@@ -297,53 +269,23 @@ stage.addEventListener('wheel', event => {
     event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
 }, { passive: false });
 
-stage.addEventListener('keydown', event => {
-  if (!picking || busy || event.target !== stage) return;
-  if (event.key === 'Escape') {
-    startOverview();
-    get('add-memory').focus();
-    return;
-  }
-  const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
-  if (!direction && event.key !== 'Enter') return;
-  event.preventDefault();
-  if (direction) {
-    keyboardTarget.x = Math.min(1, Math.max(0, keyboardTarget.x + direction[0] * 0.025 / zoom));
-    keyboardTarget.y = Math.min(1, Math.max(0, keyboardTarget.y + direction[1] * 0.025 / zoom));
-  }
-  const index = nearestPoint(current(), keyboardTarget.x, keyboardTarget.y);
-  if (event.key === 'Enter') editPoint(index);
-  else {
-    const point = current().points[index];
-    position(cursor, point);
-    cursor.hidden = false;
-    if (zoom > 1) {
-      offset = {
-        x: (0.5 - point.x) * stage.clientWidth * zoom,
-        y: (0.5 - point.y) * stage.clientHeight * zoom,
-      };
-      applyView();
-    }
-  }
-});
-
 function startOverview() {
   const previous = selected;
   const wasReading = panel === 'read';
   panel = 'overview';
   selected = null;
-  picking = false;
   clearDraft();
   render();
   const marker = wasReading ? get('markers').querySelector(`[data-point="${previous}"]`) : null;
-  (marker ?? (mode === 'personal' ? get('add-memory') : get('example-button'))).focus({ preventScroll: true });
+  const nextFocus = mode !== 'personal' ? get('example-button')
+    : get('add-memory').hidden ? get('personal-button') : get('add-memory');
+  (marker ?? nextFocus).focus({ preventScroll: true });
 }
 
 async function persistMemory(next, success) {
   setBusy(true);
   try {
-    await saveArtwork(next);
-    personal = next;
+    personal = await saveArtwork(next, personal.revision);
     message(success);
     if (activeMemory()) {
       panel = 'read';
@@ -422,15 +364,12 @@ async function prepareArtwork(file, previous = null) {
     const firstAnchor = sampled.points.length - anchors.length;
     const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
     const next = { ...sampled, photo, memories };
-    await saveArtwork(next);
-    personal = next;
+    personal = await saveArtwork(next, personal?.revision);
     changeMode('personal');
-    if (focusSubject && sampled.points[0]?.f === undefined) {
-      message('Subject focus was unavailable, so the full photograph is shown.');
-    } else if (previous) {
+    if (previous) {
       message('Photograph updated. Saved memories are in the same places.');
     } else if (focusSubject) {
-      message('Subject in focus.');
+      message(sampled.points[0]?.f === undefined ? 'The full photograph is shown.' : 'Subject in focus.');
     }
     setBusy(false);
     get('add-memory').focus({ preventScroll: true });
@@ -456,8 +395,7 @@ get('backup-file').addEventListener('change', async event => {
   message('Reading your backup…');
   try {
     const restored = await readBackup(file);
-    await saveArtwork(restored);
-    personal = restored;
+    personal = await saveArtwork(restored, personal?.revision);
     changeMode('personal');
     message('Your photograph and memories were restored.');
   } catch (error) {
@@ -499,8 +437,7 @@ get('replace-photo').addEventListener('click', () => {
   get('main-photo').click();
 });
 get('import-backup').addEventListener('click', () => get('backup-file').click());
-get('add-memory').addEventListener('click', startPicking);
-get('cancel-picking').addEventListener('click', startOverview);
+get('add-memory').addEventListener('click', addMemory);
 get('close-memory').addEventListener('click', startOverview);
 get('cancel-memory').addEventListener('click', () => {
   if (activeMemory()) {

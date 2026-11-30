@@ -161,12 +161,22 @@ function normalizeArtwork(value, photoSize) {
 
 export async function loadArtwork() {
   const value = await useArtworkStore('readonly', (store) => store.get(ARTWORK_KEY));
-  return value === undefined ? null : normalizeArtwork(value, blobSize);
+  return value === undefined ? null : { ...normalizeArtwork(value, blobSize), revision: value.revision };
 }
 
-export async function saveArtwork(artwork) {
-  const snapshot = normalizeArtwork(artwork, blobSize);
-  await useArtworkStore('readwrite', (store) => store.put(snapshot, ARTWORK_KEY));
+export async function saveArtwork(artwork, expectedRevision) {
+  const snapshot = { ...normalizeArtwork(artwork, blobSize), revision: crypto.randomUUID() };
+  let conflict = false;
+  await useArtworkStore('readwrite', (store) => {
+    const request = store.get(ARTWORK_KEY);
+    request.onsuccess = () => {
+      conflict = request.result?.revision !== expectedRevision;
+      if (!conflict) store.put(snapshot, ARTWORK_KEY);
+    };
+    return request;
+  });
+  if (conflict) throw new Error('This artwork changed in another tab. Keep a copy of any new note, then reload before making another change.');
+  return snapshot;
 }
 
 function signatureType(bytes) {

@@ -1,4 +1,4 @@
-import { getPhotoFocus } from './foreground.js';
+import { getPhotoFocus } from './foreground.js?v=20261130';
 import * as geometry from './vendor/d3-delaunay.min.js';
 
 const Delaunay = geometry.Delaunay ?? geometry.default?.Delaunay ?? globalThis.d3.Delaunay;
