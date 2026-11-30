@@ -24,7 +24,11 @@
           <canvas id="cover-canvas" role="img" aria-label="A stippled side-profile portrait of the artist’s family dog, lighting up from left to right."></canvas>
           <canvas id="cover-lights" class="cover-lights" aria-hidden="true"></canvas>
         </div>
-        <figcaption>The artist’s family dog <button type="button" id="play-lighting" class="text-button" hidden>Play lighting sequence</button></figcaption>
+        <div id="lighting-controls" class="lighting-controls" hidden>
+          <input type="range" id="lighting-position" min="0" max="10000" step="1" value="1873" aria-label="Light the photograph from left to right">
+          <output id="lighting-count" for="lighting-position" aria-live="off"></output>
+        </div>
+        <figcaption>The artist’s family dog</figcaption>
       </figure>
       <div class="hero-action"><a class="button button-primary" href="./studio.html">Open the experience</a></div>
     </section>

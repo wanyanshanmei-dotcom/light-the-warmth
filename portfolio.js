@@ -2,30 +2,42 @@ import { drawArtwork, loadExample } from './artwork.js';
 
 const canvas = document.querySelector('#cover-canvas');
 const lights = document.querySelector('#cover-lights');
-const playButton = document.querySelector('#play-lighting');
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const controls = document.querySelector('#lighting-controls');
+const position = document.querySelector('#lighting-position');
+const count = document.querySelector('#lighting-count');
+const numberFormat = new Intl.NumberFormat('en-US');
 
 try {
   const artwork = await loadExample();
   const orderedPoints = [...artwork.points].sort((left, right) => left.x - right.x);
-  const previewCount = Math.round(orderedPoints.length * 0.3);
-  const previewEdge = (orderedPoints[previewCount - 1].x + orderedPoints[previewCount].x) / 2;
   drawArtwork(canvas, artwork, { litPoints: [], dotOpacity: 0.3 });
   drawArtwork(lights, artwork, { litPoints: orderedPoints });
-  lights.style.clipPath = `inset(0 ${(1 - previewEdge) * 100}% 0 0)`;
-  playButton.hidden = false;
-  let sweep;
-  playButton.addEventListener('click', () => {
-    sweep?.cancel();
-    lights.style.clipPath = 'inset(0)';
-    if (!reducedMotion.matches) {
-      sweep = lights.animate([
-        { clipPath: 'inset(0 100% 0 0)' },
-        { clipPath: 'inset(0 0% 0 0)' },
-      ], { duration: 4200, easing: 'linear' });
-    }
-    playButton.textContent = 'Replay lighting sequence';
+
+  function updateLighting() {
+    const edge = position.valueAsNumber / Number(position.max);
+    const firstUnlit = orderedPoints.findIndex(point => point.x > edge);
+    const litCount = firstUnlit === -1 ? orderedPoints.length : firstUnlit;
+    const description = `${numberFormat.format(litCount)} ${litCount === 1 ? 'memory' : 'memories'} lit`;
+    lights.style.clipPath = `inset(0 ${(1 - edge) * 100}% 0 0)`;
+    count.value = description;
+    position.setAttribute('aria-valuetext', description);
+  }
+
+  updateLighting();
+  position.addEventListener('input', updateLighting);
+  position.addEventListener('keydown', event => {
+    const backward = event.key === 'ArrowLeft' || event.key === 'ArrowDown';
+    const forward = event.key === 'ArrowRight' || event.key === 'ArrowUp';
+    if (!backward && !forward) return;
+
+    event.preventDefault();
+    const limit = Number(position.max);
+    const step = limit / 100;
+    const next = position.valueAsNumber + (forward ? step : -step);
+    position.valueAsNumber = Math.max(0, Math.min(limit, next));
+    updateLighting();
   });
+  controls.hidden = false;
 } catch (error) {
   console.error(error);
   lights.hidden = true;

@@ -80,15 +80,29 @@ h1, h2 { font-family: var(--serif); font-weight: 400; }
 }
 canvas { display: block; width: 100%; height: 100%; }
 .cover-lights { position: absolute; inset: 0; clip-path: inset(0 100% 0 0); pointer-events: none; }
+.lighting-controls {
+  padding-top: .45rem;
+  text-align: center;
+}
+.lighting-controls input {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.lighting-controls output {
+  display: block;
+  color: var(--ink);
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
 .cover figcaption {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: .85rem;
+  margin-top: .7rem;
   font-size: .86rem;
   color: var(--muted);
 }
-.cover figcaption button { font-size: inherit; text-align: right; }
 .project-note {
   border-top: 1px solid var(--line);
   padding-block: 2.1rem 4.75rem;
