@@ -108,7 +108,10 @@ export function nearestPoint(artwork, x, y) {
   return index;
 }
 
-export function drawArtwork(canvas, artwork) {
+export function drawArtwork(canvas, artwork, {
+  litPoints = artwork.memories.map(memory => artwork.points[memory.point]),
+  dotOpacity = 1,
+} = {}) {
   const scale = 1600 / Math.max(artwork.width, artwork.height);
   const width = Math.max(1, Math.round(artwork.width * scale));
   const height = Math.max(1, Math.round(artwork.height * scale));
@@ -119,7 +122,7 @@ export function drawArtwork(canvas, artwork) {
   const dotScale = Math.min(spacing, 13.5);
   if (artwork.style === 'ink') {
     drawInkPortrait(context, artwork, width, height, spacing);
-    drawMemoryLights(context, artwork, width, height, spacing, dotScale);
+    drawMemoryLights(context, artwork, litPoints, width, height, spacing, dotScale);
     return;
   }
   const focused = !artwork.isExample && Number.isFinite(artwork.points[0]?.f);
@@ -135,6 +138,7 @@ export function drawArtwork(canvas, artwork) {
   context.fillStyle = '#0d0f0c';
   context.fillRect(0, 0, width, height);
   if (hasToneField) drawToneField(context, artwork.toneField, width, height);
+  context.globalAlpha = dotOpacity;
   for (const point of artwork.points) {
     const tone = displayTone(artwork, point);
     const focusScale = (focused ? 0.32 : 0.48) + (focused ? 0.68 : 0.52) * (point.f ?? 1);
@@ -148,11 +152,11 @@ export function drawArtwork(canvas, artwork) {
     paintDot(context, point.x * width, point.y * height, radius, colors[paletteIndex(tone)]);
   }
 
-  drawMemoryLights(context, artwork, width, height, spacing, dotScale);
+  context.globalAlpha = 1;
+  drawMemoryLights(context, artwork, litPoints, width, height, spacing, dotScale);
 }
 
-function drawMemoryLights(context, artwork, width, height, spacing, dotScale) {
-  const points = artwork.memories.map(memory => artwork.points[memory.point]);
+function drawMemoryLights(context, artwork, points, width, height, spacing, dotScale) {
   if (!points.length) return;
 
   const stamp = makeGlow();
