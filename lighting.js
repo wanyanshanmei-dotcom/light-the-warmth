@@ -1,19 +1,10 @@
 import { createArtworkPreview, loadExample } from './artwork.js?v=diary';
 
 export function orderLightingPoints(artwork) {
-  if (!artwork.points.length) return [];
-
-  const spacing = Math.sqrt(artwork.width * artwork.height / artwork.points.length);
-  const rowCount = Math.max(1, Math.ceil(artwork.height / (spacing * 3)));
-  const ranked = artwork.points.map(({ x, y }, index) => ({
-    index,
-    x,
-    y,
-    row: Math.min(rowCount - 1, Math.floor(y * rowCount)),
-  }));
-  ranked.sort((first, second) => first.row - second.row || first.x - second.x
-    || first.y - second.y || first.index - second.index);
-  return ranked.map(({ index }) => index);
+  const { points } = artwork;
+  return points.map((_, index) => index).sort((first, second) =>
+    points[first].x - points[second].x || points[first].y - points[second].y || first - second
+  );
 }
 
 export async function mountLightingPreview({ canvas, slider, output, source }) {

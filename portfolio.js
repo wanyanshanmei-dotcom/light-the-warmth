@@ -1,4 +1,4 @@
-import { mountLightingPreview } from './lighting.js?v=journal-1';
+import { mountLightingPreview } from './lighting.js?v=exact-x';
 
 const canvas = document.querySelector('#cover-canvas');
 const controls = document.querySelector('#lighting-controls');
