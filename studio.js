@@ -1,24 +1,30 @@
 import { drawArtwork, loadExample } from './artwork.js';
-import { samplePhoto } from './stipple.js?v=20261130';
-import { loadArtwork, makeBackup, readBackup, saveArtwork, validatePhoto } from './storage.js?v=20261130';
+import { orderLightingPoints } from './lighting.js?v=journal-1';
+import { samplePhoto } from './stipple.js?v=journal-focus';
+import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=journal-1';
 
 const get = id => document.getElementById(id);
 const stage = get('stage');
 const layer = get('image-layer');
 const canvas = get('picture');
-const cursor = get('cursor');
 const form = get('memory-form');
 const noteInput = get('memory-text');
 const photoInput = get('memory-file');
+const galleryPhoto = get('gallery-photo');
+const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 
 let example = null;
 let personal = null;
-let mode = 'example';
-let panel = 'overview';
-let selected = null;
+let journals = [];
+let mode = location.hash === '#journal' ? 'journal' : 'gallery';
+let galleryChoice = '';
+let readingPoint = null;
+let editingPoint = null;
 let draftPhoto = null;
 let draftUrl = null;
 let readingUrl = null;
+let photoUrls = [];
+let entryUrls = [];
 let busy = false;
 let preparingPhoto = false;
 let zoom = 1;
@@ -26,12 +32,14 @@ let offset = { x: 0, y: 0 };
 let gesture = null;
 let draftRequest = 0;
 let artworkOnCanvas = null;
+let retryPhoto = null;
 
-const current = () => mode === 'example' ? example : personal;
-const activeMemory = () => current()?.memories.find(memory => memory.point === selected);
+const galleryArtwork = () => galleryChoice ? personal : example;
+const editedMemory = () => personal?.memories.find(memory => memory.point === editingPoint);
 const message = (text = '') => { get('status').textContent = text; };
 const errorMessage = (error, fallback) => error instanceof Error ? error.message : fallback;
 const formError = (text = '') => { get('form-error').textContent = text; };
+const memoryCount = count => `${count} ${count === 1 ? 'memory' : 'memories'}`;
 
 function setPicture(element, photo, previousUrl) {
   if (previousUrl) URL.revokeObjectURL(previousUrl);
@@ -47,28 +55,38 @@ function updateAttachment() {
   get('attachment').hidden = !draftPhoto;
 }
 
-function clearDraft() {
+function closeDraft() {
   draftRequest += 1;
   preparingPhoto = false;
+  editingPoint = null;
   form.reset();
+  form.hidden = true;
   draftPhoto = null;
   updateAttachment();
   formError();
+  get('save-memory').disabled = busy;
+}
+
+function canLeaveDraft() {
+  if (form.hidden) return true;
+  const old = editedMemory();
+  const dirty = noteInput.value !== (old?.text ?? '') || draftPhoto !== (old?.photo ?? null) || preparingPhoto;
+  return !dirty || window.confirm('Discard the unsaved changes to this memory?');
 }
 
 function setBusy(value) {
   busy = value;
   stage.setAttribute('aria-busy', String(value));
-  for (const id of ['example-button', 'personal-button', 'choose-photo', 'add-memory', 'edit-memory',
-    'save-memory', 'cancel-memory', 'delete-memory', 'refresh-photo', 'replace-photo', 'export-backup', 'import-backup', 'focus-subject']) {
+  for (const id of ['gallery-button', 'journal-button', 'gallery-photo', 'choose-photo', 'open-journal',
+    'open-gallery', 'add-memory', 'save-memory', 'cancel-memory', 'delete-memory',
+    'refresh-photo', 'export-backup', 'import-backup', 'focus-subject', 'main-photo', 'backup-file',
+    'retry-focus', 'retry-full', 'apply-focus']) {
     get(id).disabled = value;
   }
+  for (const button of document.querySelectorAll('#journal-photos button, #memory-items button')) {
+    button.disabled = value;
+  }
   get('save-memory').disabled = value || preparingPhoto;
-}
-
-function position(element, point) {
-  element.style.left = `${point.x * 100}%`;
-  element.style.top = `${point.y * 100}%`;
 }
 
 function applyView() {
@@ -98,68 +116,27 @@ function changeZoom(next, x = 0, y = 0) {
 function resetView() {
   zoom = 1;
   offset = { x: 0, y: 0 };
-  applyView();
 }
 
 function openMemory(point) {
-  if (busy || panel === 'edit') return;
-  selected = point;
-  panel = 'read';
-  render();
+  if (busy) return;
+  readingPoint = point;
+  renderGallery();
   get('close-memory').focus({ preventScroll: true });
   if (window.innerWidth <= 840) get('reading').scrollIntoView({ block: 'nearest' });
 }
 
-function renderMarkers(artwork) {
-  const markers = get('markers');
-  const list = get('memory-items');
-  const focusedPoint = markers.contains(document.activeElement) ? document.activeElement.dataset.point : null;
-  markers.replaceChildren();
-  list.replaceChildren();
-  for (const [index, memory] of (artwork?.memories ?? []).entries()) {
-    const point = artwork.points[memory.point];
-    const label = memory.id === 'demo' ? 'Open preview memory' : `Open memory ${index + 1}`;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'memory-dot';
-    button.dataset.point = memory.point;
-    button.setAttribute('aria-label', label);
-    button.setAttribute('aria-pressed', String(selected === memory.point));
-    position(button, point);
-    button.addEventListener('click', () => openMemory(memory.point));
-    markers.append(button);
-    if (String(memory.point) === focusedPoint) button.focus({ preventScroll: true });
-
-    const item = document.createElement('li');
-    const listButton = document.createElement('button');
-    listButton.type = 'button';
-    listButton.className = 'text-button';
-    const title = memory.text.split(/\s+/).slice(0, 7).join(' ').slice(0, 64);
-    listButton.textContent = title || `Photo memory ${index + 1}`;
-    listButton.setAttribute('aria-label', `${label}: ${listButton.textContent}`);
-    listButton.addEventListener('click', () => openMemory(memory.point));
-    item.append(listButton);
-    list.append(item);
-  }
-  get('memory-list').hidden = mode !== 'personal' || !artwork?.memories.length || panel === 'edit';
-}
-
-function render() {
-  const artwork = current();
-  const memory = activeMemory();
-  const isPersonal = mode === 'personal';
-  get('example-button').setAttribute('aria-pressed', String(!isPersonal));
-  get('personal-button').setAttribute('aria-pressed', String(isPersonal));
+function renderGallery() {
+  const artwork = galleryArtwork();
+  const memory = artwork?.memories.find(memory => memory.point === readingPoint);
+  galleryPhoto.replaceChildren(
+    new Option('The artist’s example', ''),
+    ...journals.map(photo => new Option(photo.title, photo.id)),
+  );
+  galleryPhoto.value = galleryChoice;
+  get('gallery-switch').hidden = !journals.length;
   layer.hidden = !artwork;
-  get('empty').hidden = !!artwork || !isPersonal;
   get('stage-tools').hidden = !artwork;
-  get('local-tools').hidden = !isPersonal;
-  get('refresh-photo').hidden = !artwork || panel === 'edit';
-  get('refresh-hint').hidden = get('refresh-photo').hidden;
-  get('replace-photo').hidden = !artwork;
-  get('export-backup').hidden = !artwork;
-  cursor.hidden = !artwork || selected === null || panel !== 'edit';
-  if (!cursor.hidden) position(cursor, artwork.points[selected]);
   if (artwork) {
     stage.style.setProperty('--image-ratio', String(artwork.width / artwork.height));
     if (artwork !== artworkOnCanvas) {
@@ -167,134 +144,239 @@ function render() {
       artworkOnCanvas = artwork;
     }
   }
-  renderMarkers(artwork);
-  const showReading = panel === 'read' && !!memory;
-  get('overview').hidden = panel !== 'overview';
-  get('reading').hidden = !showReading;
-  form.hidden = panel !== 'edit';
-  get('add-memory').hidden = !isPersonal || !artwork || artwork.memories.length === artwork.points.length;
-  get('overview-title').textContent = isPersonal ? 'Your photograph' : 'The artist’s example';
-  get('overview-note').textContent = isPersonal
-    ? !artwork ? 'Choose a photograph you want to revisit.'
-      : artwork.memories.length === artwork.points.length ? 'Every dot is lit. Open a light to revisit its memory.'
-        : 'Add a note, a photo, or both. Each new memory lights the next dot from left to right.'
-    : 'The artist’s family dog. Select the light to preview how a memory opens.';
-  get('stage-help').textContent = isPersonal
-    ? 'Zoom in and drag to move around the image.' : 'Select the light to open the example.';
-  if (showReading) {
-    get('reading-title').textContent = memory.id === 'demo' ? 'Preview memory' : 'Memory';
-    get('reading-text').textContent = memory.text;
-    get('reading-text').hidden = !memory.text;
-    get('reading-actions').hidden = !isPersonal;
+
+  const markers = get('markers');
+  markers.replaceChildren();
+  for (const [index, entry] of (artwork?.memories ?? []).entries()) {
+    const { x, y } = artwork.points[entry.point];
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'memory-dot';
+    button.dataset.point = entry.point;
+    button.style.left = `${x * 100}%`;
+    button.style.top = `${y * 100}%`;
+    button.setAttribute('aria-label', artwork.isExample ? 'Open example memory' : `Open memory ${index + 1}`);
+    button.setAttribute('aria-pressed', String(entry.point === readingPoint));
+    button.addEventListener('click', () => openMemory(entry.point));
+    markers.append(button);
   }
-  readingUrl = setPicture(get('reading-photo'), showReading ? memory.photo : null, readingUrl);
+  get('overview').hidden = !!memory;
+  get('overview-title').textContent = artwork?.title ?? 'The artist’s example';
+  get('overview-note').textContent = artwork?.isExample
+    ? 'The artist’s family dog. Open the light to read an example memory.'
+    : artwork ? `${memoryCount(artwork.memories.length)}. Open any light to read its memory.`
+      : 'Open Journal to add a photograph.';
+  if (artwork && !artwork.isExample && !artwork.memories.length) {
+    get('overview-note').textContent = 'Add your first memory in Journal to light a dot.';
+  }
+  get('reading').hidden = !memory;
+  get('reading-title').textContent = artwork?.isExample ? 'Example memory' : 'Memory';
+  get('reading-text').textContent = memory?.text ?? '';
+  get('reading-text').hidden = !memory?.text;
+  readingUrl = setPicture(get('reading-photo'), memory?.photo, readingUrl);
   applyView();
 }
 
-function changeMode(next) {
+function renderJournal() {
+  for (const url of [...photoUrls, ...entryUrls]) URL.revokeObjectURL(url);
+  photoUrls = [];
+  entryUrls = [];
+  const list = get('journal-photos');
+  list.replaceChildren();
+  for (const photo of journals) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'journal-photo';
+    button.dataset.photo = photo.id;
+    button.setAttribute('aria-pressed', String(personal?.id === photo.id));
+    const image = document.createElement('img');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.src = URL.createObjectURL(photo.photo);
+    photoUrls.push(image.src);
+    const label = document.createElement('span');
+    const title = document.createElement('strong');
+    title.textContent = photo.title;
+    const count = document.createElement('small');
+    count.textContent = memoryCount(photo.memoryCount);
+    label.append(title, count);
+    button.append(image, label);
+    button.addEventListener('click', () => void selectPhoto(photo.id));
+    item.append(button);
+    list.append(item);
+  }
+
+  get('journal-empty').hidden = !!personal;
+  get('journal-entries').hidden = !personal;
+  get('focus-reminder').hidden = !personal || personal.points[0].f !== undefined || !form.hidden;
+  get('refresh-photo').hidden = !personal || !form.hidden;
+  get('export-backup').hidden = !journals.length;
+  get('add-memory').hidden = !personal || personal.memories.length >= personal.points.length || !form.hidden;
+  get('photo-title').textContent = personal?.title ?? '';
+  get('photo-count').textContent = memoryCount(personal?.memories.length ?? 0);
+  get('entries-empty').hidden = !!personal?.memories.length || !form.hidden;
+  const entries = get('memory-items');
+  entries.replaceChildren();
+
+  for (const [index, memory] of (personal?.memories ?? []).entries()) {
+    const item = document.createElement('li');
+    item.className = 'journal-entry';
+    item.dataset.memory = memory.id;
+    const header = document.createElement('div');
+    header.className = 'entry-heading';
+    const label = document.createElement(memory.savedAt ? 'time' : 'span');
+    const name = `Memory ${index + 1}`;
+    if (memory.savedAt) {
+      label.dateTime = new Date(memory.savedAt).toISOString();
+      label.textContent = dateFormat.format(memory.savedAt);
+    } else {
+      label.textContent = name;
+    }
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'text-button';
+    edit.textContent = 'Edit';
+    edit.setAttribute('aria-label', `Edit ${name.toLowerCase()}`);
+    edit.addEventListener('click', () => {
+      if (!busy && canLeaveDraft()) editPoint(memory.point);
+    });
+    header.append(label, edit);
+    item.append(header);
+    if (memory.text) {
+      const note = document.createElement('p');
+      note.className = 'memory-text';
+      note.textContent = memory.text;
+      item.append(note);
+    }
+    if (memory.photo) {
+      const image = document.createElement('img');
+      image.className = 'entry-photo';
+      image.alt = 'Photograph attached to this memory';
+      image.loading = 'lazy';
+      image.src = URL.createObjectURL(memory.photo);
+      entryUrls.push(image.src);
+      item.append(image);
+    }
+    entries.append(item);
+  }
+  setBusy(busy);
+}
+
+function render() {
+  const showJournal = mode === 'journal';
+  get('gallery-button').setAttribute('aria-pressed', String(!showJournal));
+  get('journal-button').setAttribute('aria-pressed', String(showJournal));
+  get('gallery').hidden = showJournal;
+  get('journal').hidden = !showJournal;
+  get('photo-retry').hidden = !showJournal || !retryPhoto;
+  if (showJournal) renderJournal();
+  else renderGallery();
+}
+
+function switchMode(next) {
   mode = next;
-  panel = 'overview';
-  selected = null;
-  clearDraft();
-  message();
-  resetView();
+  readingPoint = null;
+  closeDraft();
+  if (next === 'gallery') {
+    readingUrl = setPicture(get('reading-photo'), null, readingUrl);
+    resetView();
+  }
+  const path = location.pathname + location.search + (mode === 'journal' ? '#journal' : '');
+  history.replaceState(history.state, '', path);
   render();
+}
+
+function showMode(next, showCurrent = false) {
+  if (busy || !canLeaveDraft()) return;
+  if (next === 'gallery' && (mode === 'journal' || showCurrent)) galleryChoice = personal?.id ?? '';
+  if (next !== mode) retryPhoto = null;
+  message();
+  switchMode(next);
+  get(next + '-button').focus({ preventScroll: true });
+}
+
+async function selectPhoto(id) {
+  if (busy || !canLeaveDraft()) {
+    if (mode === 'gallery') galleryPhoto.value = galleryChoice;
+    return;
+  }
+  if (!id) {
+    galleryChoice = '';
+    readingPoint = null;
+    resetView();
+    render();
+    return;
+  }
+  retryPhoto = null;
+  setBusy(true);
+  message();
+  try {
+    const [artwork, photos] = await Promise.all([loadArtwork(id), listArtworks()]);
+    if (!artwork) throw new Error('This photograph is unavailable.');
+    journals = photos;
+    personal = artwork;
+    galleryChoice = artwork.id;
+    readingPoint = null;
+    closeDraft();
+    resetView();
+    render();
+    setBusy(false);
+    if (mode === 'journal') {
+      [...get('journal-photos').querySelectorAll('button')].find(button => button.dataset.photo === id)?.focus();
+    } else {
+      galleryPhoto.focus();
+    }
+  } catch (error) {
+    render();
+    message(errorMessage(error, 'This photograph could not be opened.'));
+  } finally {
+    setBusy(false);
+  }
 }
 
 function addMemory() {
   if (busy || !personal) return;
   const occupied = new Set(personal.memories.map(memory => memory.point));
-  let next = null;
-  for (const [index, point] of personal.points.entries()) {
-    if (occupied.has(index)) continue;
-    const leftmost = next === null ? null : personal.points[next];
-    if (!leftmost || point.x < leftmost.x || (point.x === leftmost.x && point.y < leftmost.y)) {
-      next = index;
-    }
-  }
-  if (next === null) return;
-  resetView();
-  editPoint(next);
+  const next = orderLightingPoints(personal).find(point => !occupied.has(point));
+  if (next !== undefined) editPoint(next);
 }
 
 function editPoint(point) {
-  selected = point;
-  const memory = activeMemory();
-  panel = 'edit';
-  clearDraft();
+  closeDraft();
+  editingPoint = point;
+  const memory = editedMemory();
   draftPhoto = memory?.photo ?? null;
   noteInput.value = memory?.text ?? '';
   updateAttachment();
   get('form-title').textContent = memory ? 'Edit memory' : 'Add a memory';
   get('save-memory').textContent = memory ? 'Save changes' : 'Light the next dot';
   get('delete-memory').hidden = !memory;
-  render();
+  form.hidden = false;
+  renderJournal();
   noteInput.focus({ preventScroll: true });
-  if (window.innerWidth <= 840) form.scrollIntoView({ block: 'nearest' });
+  form.scrollIntoView({ block: 'nearest' });
 }
 
-stage.addEventListener('pointerdown', event => {
-  if (busy || !current() || zoom <= 1 || event.button !== 0 || event.target.closest('button')) return;
-  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: { ...offset }, moved: false };
-  stage.setPointerCapture(event.pointerId);
-});
-
-stage.addEventListener('pointermove', event => {
-  if (gesture?.id !== event.pointerId || zoom <= 1) return;
-  const dx = event.clientX - gesture.x;
-  const dy = event.clientY - gesture.y;
-  gesture.moved ||= Math.hypot(dx, dy) > 5;
-  if (!gesture.moved) return;
-  stage.dataset.dragging = 'true';
-  offset = { x: gesture.origin.x + dx, y: gesture.origin.y + dy };
-  applyView();
-});
-
-stage.addEventListener('pointerup', event => {
-  if (gesture?.id !== event.pointerId) return;
-  gesture = null;
-  stage.dataset.dragging = 'false';
-});
-
-stage.addEventListener('pointercancel', () => {
-  gesture = null;
-  stage.dataset.dragging = 'false';
-});
-
-stage.addEventListener('wheel', event => {
-  if (!current() || !(event.ctrlKey || event.metaKey)) return;
-  event.preventDefault();
-  const rect = stage.getBoundingClientRect();
-  changeZoom(zoom * Math.exp(-event.deltaY * 0.007),
-    event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
-}, { passive: false });
-
-function startOverview() {
-  const previous = selected;
-  const wasReading = panel === 'read';
-  panel = 'overview';
-  selected = null;
-  clearDraft();
-  render();
-  const marker = wasReading ? get('markers').querySelector(`[data-point="${previous}"]`) : null;
-  const nextFocus = mode !== 'personal' ? get('example-button')
-    : get('add-memory').hidden ? get('personal-button') : get('add-memory');
-  (marker ?? nextFocus).focus({ preventScroll: true });
+function rememberPhoto(artwork) {
+  const { id, title, photo, createdAt } = artwork;
+  const summary = { id, title, photo, createdAt, memoryCount: artwork.memories.length };
+  const index = journals.findIndex(item => item.id === id);
+  if (index === -1) journals.unshift(summary);
+  else journals[index] = summary;
+  personal = artwork;
 }
 
-async function persistMemory(next, success) {
+async function persistMemory(memories, success, focusId) {
   setBusy(true);
   try {
-    personal = await saveArtwork(next, personal.revision);
+    rememberPhoto(await saveArtwork({ ...personal, memories }, personal.revision));
+    closeDraft();
     message(success);
-    if (activeMemory()) {
-      panel = 'read';
-      clearDraft();
-      render();
-      get('close-memory').focus({ preventScroll: true });
-    } else {
-      startOverview();
-    }
+    renderJournal();
+    setBusy(false);
+    const saved = [...get('memory-items').children].find(item => item.dataset.memory === focusId);
+    (saved?.querySelector('button') ?? get('add-memory')).focus();
   } catch (error) {
     formError(errorMessage(error, 'The memory could not be saved.'));
   } finally {
@@ -302,21 +384,24 @@ async function persistMemory(next, success) {
   }
 }
 
-form.addEventListener('submit', async event => {
+form.addEventListener('submit', event => {
   event.preventDefault();
-  if (busy || preparingPhoto) return;
+  if (busy || preparingPhoto || editingPoint === null) return;
   const text = noteInput.value.trim();
   if (!text && !draftPhoto) {
     formError('Add a photo, a note, or both.');
     return;
   }
-  formError();
-  const known = activeMemory();
+  const known = editedMemory();
   const id = known?.id ?? crypto.randomUUID();
-  const record = { id, point: selected, text, photo: draftPhoto };
+  const record = {
+    ...(known ?? { id, point: editingPoint, savedAt: Date.now() }),
+    text,
+    photo: draftPhoto,
+  };
   const memories = known ? personal.memories.map(item => item.id === id ? record : item)
     : [...personal.memories, record];
-  await persistMemory({ ...personal, memories }, known ? 'Memory updated.' : 'Your memory is lit.');
+  void persistMemory(memories, known ? 'Memory updated.' : 'Your memory is lit.', id);
 });
 
 photoInput.addEventListener('change', async () => {
@@ -353,28 +438,33 @@ get('remove-photo').addEventListener('click', () => {
 });
 
 async function prepareArtwork(file, previous = null) {
-  if (!file || busy) return;
+  if (!file || busy || !canLeaveDraft()) return;
   const focusSubject = get('focus-subject').checked;
+  retryPhoto = null;
+  get('photo-retry').hidden = true;
+  let photo;
   setBusy(true);
-  message('Preparing your photograph…');
+  message(focusSubject ? 'Preparing your photograph. The first portrait may take longer while subject focus loads.' : 'Preparing your photograph…');
   try {
-    const photo = previous ? file : await validatePhoto(file);
+    photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
     const sampled = await samplePhoto(photo, { focusSubject, anchors });
     const firstAnchor = sampled.points.length - anchors.length;
     const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
-    const next = { ...sampled, photo, memories };
-    personal = await saveArtwork(next, personal?.revision);
-    changeMode('personal');
-    if (previous) {
-      message('Photograph updated. Saved memories are in the same places.');
-    } else if (focusSubject) {
-      message(sampled.points[0]?.f === undefined ? 'The full photograph is shown.' : 'Subject in focus.');
-    }
+    const title = file.name?.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Untitled photograph';
+    const next = { ...previous, ...sampled, photo, memories, title: previous?.title ?? title };
+    rememberPhoto(await saveArtwork(next, previous?.revision));
+    galleryChoice = personal.id;
+    switchMode('journal');
+    message(previous ? 'Photograph updated. Saved memories are in the same places.' : 'Photograph added.');
     setBusy(false);
     get('add-memory').focus({ preventScroll: true });
   } catch (error) {
     message(errorMessage(error, 'This photograph could not be opened.'));
+    if (photo && error?.name === 'SubjectFocusError') {
+      retryPhoto = { file, previous };
+      get('photo-retry').hidden = false;
+    }
   } finally {
     setBusy(false);
   }
@@ -389,80 +479,125 @@ get('main-photo').addEventListener('change', event => {
 get('backup-file').addEventListener('change', async event => {
   const file = event.target.files[0];
   event.target.value = '';
-  if (!file || busy) return;
-  if (personal && !window.confirm('Restore this backup in place of your current photograph and its memories?')) return;
+  if (!file || busy || !canLeaveDraft()) return;
   setBusy(true);
   message('Reading your backup…');
   try {
-    const restored = await readBackup(file);
-    personal = await saveArtwork(restored, personal?.revision);
-    changeMode('personal');
-    message('Your photograph and memories were restored.');
+    const imported = await restoreBackup(file);
+    journals = await listArtworks();
+    personal = await loadArtwork(imported[0]?.id ?? personal?.id ?? journals[0]?.id);
+    galleryChoice = personal?.id ?? '';
+    switchMode('journal');
+    message(imported.length ? 'Your backup was added to the journal.' : 'There were no photographs in this backup.');
   } catch (error) {
-    message(errorMessage(error, 'The backup could not be restored.'));
+    message(errorMessage(error, 'The backup could not be opened.'));
   } finally {
     setBusy(false);
   }
 });
 
 get('export-backup').addEventListener('click', async () => {
-  if (!personal || busy) return;
+  if (!journals.length || busy) return;
   setBusy(true);
   try {
-    const backup = await makeBackup(personal);
-    const url = URL.createObjectURL(backup);
+    const url = URL.createObjectURL(await makeBackup());
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'the-warmth-we-keep.json';
+    link.download = 'the-warmth-we-keep-journal.json';
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    message('Backup ready.');
+    message('Journal backup ready.');
   } catch (error) {
-    message(errorMessage(error, 'The backup could not be created.'));
+    message(errorMessage(error, 'The journal could not be backed up.'));
   } finally {
     setBusy(false);
   }
 });
 
-get('example-button').addEventListener('click', () => changeMode('example'));
-get('personal-button').addEventListener('click', () => changeMode('personal'));
-get('choose-photo').addEventListener('click', () => get('main-photo').click());
-get('refresh-photo').addEventListener('click', () => {
-  if (mode === 'personal' && personal && panel !== 'edit') void prepareArtwork(personal.photo, personal);
+stage.addEventListener('pointerdown', event => {
+  if (busy || !galleryArtwork() || zoom <= 1 || event.button !== 0 || event.target.closest('button')) return;
+  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: { ...offset }, moved: false };
+  stage.setPointerCapture(event.pointerId);
 });
-get('replace-photo').addEventListener('click', () => {
-  if (personal?.memories.length && !window.confirm('Choose a new photograph? This will replace the current photograph and its memories.')) return;
-  get('main-photo').click();
+stage.addEventListener('pointermove', event => {
+  if (gesture?.id !== event.pointerId || zoom <= 1) return;
+  const dx = event.clientX - gesture.x;
+  const dy = event.clientY - gesture.y;
+  gesture.moved ||= Math.hypot(dx, dy) > 5;
+  if (!gesture.moved) return;
+  stage.dataset.dragging = 'true';
+  offset = { x: gesture.origin.x + dx, y: gesture.origin.y + dy };
+  applyView();
+});
+for (const eventType of ['pointerup', 'pointercancel']) stage.addEventListener(eventType, event => {
+  if (gesture?.id !== event.pointerId) return;
+  gesture = null;
+  stage.dataset.dragging = 'false';
+});
+stage.addEventListener('wheel', event => {
+  if (!galleryArtwork() || !(event.ctrlKey || event.metaKey)) return;
+  event.preventDefault();
+  const rect = stage.getBoundingClientRect();
+  changeZoom(zoom * Math.exp(-event.deltaY * 0.007),
+    event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
+}, { passive: false });
+
+get('gallery-button').addEventListener('click', () => showMode('gallery'));
+get('open-gallery').addEventListener('click', () => showMode('gallery', true));
+get('journal-button').addEventListener('click', () => showMode('journal'));
+get('open-journal').addEventListener('click', () => showMode('journal'));
+galleryPhoto.addEventListener('change', () => void selectPhoto(galleryPhoto.value));
+get('choose-photo').addEventListener('click', () => get('main-photo').click());
+for (const [button, focus] of [['retry-focus', true], ['retry-full', false]]) {
+  get(button).addEventListener('click', () => {
+    if (!retryPhoto) return;
+    get('focus-subject').checked = focus;
+    void prepareArtwork(retryPhoto.file, retryPhoto.previous);
+  });
+}
+get('apply-focus').addEventListener('click', () => {
+  if (busy || !personal) return;
+  get('focus-subject').checked = true;
+  void prepareArtwork(personal.photo, personal);
+});
+get('refresh-photo').addEventListener('click', () => {
+  if (mode === 'journal' && personal && form.hidden) void prepareArtwork(personal.photo, personal);
 });
 get('import-backup').addEventListener('click', () => get('backup-file').click());
 get('add-memory').addEventListener('click', addMemory);
-get('close-memory').addEventListener('click', startOverview);
-get('cancel-memory').addEventListener('click', () => {
-  if (activeMemory()) {
-    panel = 'read';
-    clearDraft();
-    render();
-    get('edit-memory').focus();
-  } else startOverview();
+get('close-memory').addEventListener('click', () => {
+  const previous = readingPoint;
+  readingPoint = null;
+  renderGallery();
+  get('markers').querySelector(`[data-point="${previous}"]`)?.focus({ preventScroll: true });
 });
-get('edit-memory').addEventListener('click', () => editPoint(selected));
+get('cancel-memory').addEventListener('click', () => {
+  closeDraft();
+  renderJournal();
+  get('add-memory').focus({ preventScroll: true });
+});
 get('delete-memory').addEventListener('click', () => {
-  if (busy || !window.confirm('Delete this memory and turn off its light?')) return;
-  const memories = personal.memories.filter(item => item.point !== selected);
-  void persistMemory({ ...personal, memories }, 'Memory deleted.');
+  if (busy || !editedMemory() || !window.confirm('Delete this memory and turn off its light?')) return;
+  void persistMemory(personal.memories.filter(item => item.point !== editingPoint), 'Memory deleted.');
 });
 get('zoom-in').addEventListener('click', () => changeZoom(zoom * 1.45));
 get('zoom-out').addEventListener('click', () => changeZoom(zoom / 1.45));
-get('zoom-reset').addEventListener('click', resetView);
-new ResizeObserver(applyView).observe(stage);
+get('zoom-reset').addEventListener('click', () => { resetView(); applyView(); });
+new ResizeObserver(() => { if (mode === 'gallery') applyView(); }).observe(stage);
 
 setBusy(true);
-const [exampleResult, localResult] = await Promise.allSettled([loadExample(), loadArtwork()]);
+const [exampleResult, localResult] = await Promise.allSettled([loadExample(), listArtworks()]);
 if (exampleResult.status === 'fulfilled') example = exampleResult.value;
-if (localResult.status === 'fulfilled') personal = localResult.value;
+if (localResult.status === 'fulfilled') {
+  journals = localResult.value;
+  if (journals.length) personal = await loadArtwork(journals[0].id).catch(error => {
+    message(errorMessage(error, 'Saved photographs could not be opened.'));
+    return null;
+  });
+}
 setBusy(false);
 render();
-if (!example) message('The example could not be loaded. You can still try your own photo.');
+if (!example) message('The example could not be loaded. You can still add a photo in Journal.');
 if (localResult.status === 'rejected') message(errorMessage(localResult.reason, 'Local storage is unavailable.'));

@@ -79,8 +79,8 @@ function drawInkPortrait(context, artwork, width, height, spacing) {
   context.globalAlpha = 1;
 }
 
-export async function loadExample() {
-  const response = await fetch(new URL('assets/family-dog-points.json', document.baseURI));
+export async function loadExample(source = new URL('assets/family-dog-points.json', document.baseURI)) {
+  const response = await fetch(source);
   if (!response.ok) throw new Error('The example photograph could not be loaded.');
   const sampled = await response.json();
   return {
@@ -154,6 +154,21 @@ export function drawArtwork(canvas, artwork, {
 
   context.globalAlpha = 1;
   drawMemoryLights(context, artwork, litPoints, width, height, spacing, dotScale);
+}
+
+export function createArtworkPreview(canvas, artwork) {
+  const unlit = document.createElement('canvas');
+  drawArtwork(unlit, artwork, { litPoints: [], dotOpacity: 0.3 });
+  canvas.width = unlit.width;
+  canvas.height = unlit.height;
+  const context = canvas.getContext('2d');
+  const spacing = Math.sqrt(canvas.width * canvas.height / artwork.points.length);
+  const dotScale = Math.min(spacing, 13.5);
+
+  return (litPoints) => {
+    context.drawImage(unlit, 0, 0);
+    drawMemoryLights(context, artwork, litPoints, canvas.width, canvas.height, spacing, dotScale);
+  };
 }
 
 function drawMemoryLights(context, artwork, points, width, height, spacing, dotScale) {

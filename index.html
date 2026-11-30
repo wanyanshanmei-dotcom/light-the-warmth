@@ -3,39 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="An interactive photograph that holds memories from different moments.">
+  <meta name="description" content="Turn photographs into dot portraits and keep a journal of the memories they hold.">
   <title>The Warmth We Keep · Shanmei Wanyan</title>
-  <link rel="stylesheet" href="./style.css?v=20261130">
-  <script type="module" src="./portfolio.js"></script>
+  <link rel="stylesheet" href="./style.css?v=journal-1">
+  <script type="module" src="./portfolio.js?v=journal-1"></script>
 </head>
 <body class="portfolio-page">
   <header class="site-header shell">
     <a class="wordmark" href="./index.html">Shanmei Wanyan</a>
-    <a class="quiet-link" href="./studio.html">Try the experience</a>
+    <a class="quiet-link" href="./studio.html">Open Gallery</a>
   </header>
   <main class="shell">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
         <h1 id="title">The Warmth<br>We Keep</h1>
-        <p>One photograph can hold memories from many different days. Give a memory a place in the image, then return to it by touching the light.</p>
+        <p>Turn photographs into dot portraits and keep a journal of the memories they hold.</p>
       </div>
       <figure class="cover">
         <div class="artwork cover-art">
-          <canvas id="cover-canvas" role="img" aria-label="A stippled side-profile portrait of the artist’s family dog, lighting up from left to right."></canvas>
-          <canvas id="cover-lights" class="cover-lights" aria-hidden="true"></canvas>
+          <img id="cover-poster" src="./dog-preview.webp" alt="A stippled portrait of the artist’s family dog, lit across the upper rows." width="1600" height="883">
+          <canvas id="cover-canvas" role="img" aria-label="A stippled portrait of the artist’s family dog, lighting up row by row." hidden></canvas>
         </div>
         <div id="lighting-controls" class="lighting-controls" hidden>
-          <input type="range" id="lighting-position" min="0" max="10000" step="1" value="1873" aria-label="Light the photograph from left to right">
+          <input type="range" id="lighting-position" min="0" max="3600" step="1" value="1080" aria-label="Light the photograph row by row">
           <output id="lighting-count" for="lighting-position" aria-live="off"></output>
         </div>
         <figcaption>The artist’s family dog</figcaption>
       </figure>
-      <div class="hero-action"><a class="button button-primary" href="./studio.html">Open the experience</a></div>
+      <div class="hero-action"><a class="button button-primary" href="./studio.html#journal">Open Journal</a></div>
     </section>
     <section class="project-note" aria-label="About the project">
       <h2>A place for a memory</h2>
       <div>
-        <p>Add another photo, a few words, or both. Each new memory lights the next dot from left to right. Open any of the lights to revisit the memory it holds.</p>
+        <p>In Journal, choose a photograph and add a note, a photo, or both. Each new memory lights a dot automatically, from left to right and then down to the next row. In Gallery, you can see the portrait and open its lights to revisit the memories.</p>
         <details>
           <summary>Image and method credits</summary>
           <p>The opening photograph comes from the artist’s family archive. A local <a href="https://developer.apple.com/documentation/vision/vngenerateforegroundinstancemaskrequest">Apple Vision subject mask</a> guides where its 3,600 dots go. The dog receives most of the dots, and a faint background preserves a sense of place. VoroPlex Example 10 was used to refine the placement offline.</p>

@@ -3,28 +3,57 @@ import { detectFaceLandmarks } from './face-landmarks.js';
 // Photography stays inside the worker. Models are served alongside the studio.
 const human = { file: 'pphumanseg.onnx', side: 192 };
 const saliency = { file: 'u2netp.onnx', side: 320 };
-const faceDetector = { file: 'face_detection_yunet_2026may.onnx', optional: true };
+const faceDetector = { file: 'face_detection_yunet_2026may.onnx' };
 const emptyFocus = { mask: null, faces: [] };
+const unavailableMessage = 'Subject focus could not load. Check your connection and try again, or turn off Focus on the subject to use the full photo.';
+const focusDeadline = 180_000;
 const channels = [0, 1, 2];
 const mean = [0.485, 0.456, 0.406];
 const deviation = [0.229, 0.224, 0.225];
 const assetDirectory = new URL('./models/', import.meta.url);
 
+export class SubjectFocusError extends Error {
+  constructor(message = unavailableMessage, options) {
+    super(message, options);
+    this.name = 'SubjectFocusError';
+  }
+}
+
 let runtimePromise;
 const sessions = new Map();
 
-function loadModel({ file, optional }) {
-  if (sessions.has(file)) return sessions.get(file);
-  const promise = (async () => {
-    runtimePromise ??= import('./models/ort.wasm.min.mjs');
-    const ort = await runtimePromise;
+async function fetchAsset(file) {
+  const url = new URL(file, assetDirectory);
+  const read = async cache => {
+    const response = await fetch(url, { cache });
+    if (!response.ok) throw new Error(`Could not load ${file} (${response.status}).`);
+    return new Uint8Array(await response.arrayBuffer());
+  };
+  return read('default').catch(() => read('reload'));
+}
+
+function loadRuntime() {
+  runtimePromise ??= Promise.all([
+    import('./models/ort.wasm.min.mjs'),
+    fetchAsset('ort-wasm-simd-threaded.wasm'),
+  ]).then(([ort, binary]) => {
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = assetDirectory.href;
-    const signal = optional ? AbortSignal.timeout?.(4500) : undefined;
-    const response = await fetch(new URL(file, assetDirectory), { signal });
-    if (!response.ok) throw new Error('The foreground model could not be loaded.');
-    const model = new Uint8Array(await response.arrayBuffer());
+    ort.env.wasm.wasmBinary = binary;
+    return ort;
+  }).catch(error => {
+    runtimePromise = undefined;
+    throw error;
+  });
+  return runtimePromise;
+}
+
+function loadModel({ file }) {
+  if (sessions.has(file)) return sessions.get(file);
+  const promise = (async () => {
+    const [ort, model] = await Promise.all([loadRuntime(), fetchAsset(file)]);
     const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
+    delete ort.env.wasm.wasmBinary;
     return { ort, session };
   })().catch(error => {
     sessions.delete(file);
@@ -130,11 +159,11 @@ async function inferModel(pixels, model) {
 }
 
 async function inferPhotoFocus(pixels, includeFaces) {
-  const people = await inferModel(pixels, human).catch(() => null);
-  const mask = people ?? await inferModel(pixels, saliency).catch(() => null);
+  const people = await inferModel(pixels, human);
+  const mask = people ?? await inferModel(pixels, saliency);
   // A tight portrait can cover too much of the image to produce a useful foreground mask.
   const faces = includeFaces
-    ? await loadModel(faceDetector).then(model => detectFaceLandmarks(pixels, model)).catch(() => [])
+    ? await detectFaceLandmarks(pixels, await loadModel(faceDetector))
     : [];
   return { mask, faces };
 }
@@ -146,8 +175,12 @@ if (inWorker) {
   self.addEventListener('message', event => {
     const { id, pixels, includeFaces } = event.data;
     queue = queue.then(async () => {
-      const { mask, faces } = await inferPhotoFocus(pixels, includeFaces).catch(() => emptyFocus);
-      self.postMessage({ id, mask, faces }, mask ? [mask.buffer] : []);
+      try {
+        const { mask, faces } = await inferPhotoFocus(pixels, includeFaces);
+        self.postMessage({ id, mask, faces }, mask ? [mask.buffer] : []);
+      } catch (error) {
+        self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
+      }
     });
   });
 }
@@ -156,29 +189,34 @@ let worker;
 let nextId = 0;
 const jobs = new Map();
 
-function closeWorker(current) {
+function closeWorker(current, cause) {
   if (worker !== current) return;
   worker = undefined;
   current.terminate();
-  for (const { resolve, timer } of jobs.values()) {
+  const error = new SubjectFocusError(undefined, { cause });
+  for (const { reject, timer } of jobs.values()) {
     clearTimeout(timer);
-    resolve(emptyFocus);
+    reject(error);
   }
   jobs.clear();
 }
 
 function getWorker() {
   if (worker) return worker;
-  const current = new Worker(new URL('./foreground.js', import.meta.url), { type: 'module' });
+  const current = new Worker(import.meta.url, { type: 'module' });
   current.addEventListener('message', event => {
     const job = jobs.get(event.data.id);
     if (!job) return;
+    if (event.data.error) {
+      closeWorker(current, new Error(event.data.error));
+      return;
+    }
     clearTimeout(job.timer);
     jobs.delete(event.data.id);
     job.resolve({ mask: event.data.mask, faces: event.data.faces ?? [] });
   });
-  current.addEventListener('error', () => closeWorker(current));
-  current.addEventListener('messageerror', () => closeWorker(current));
+  current.addEventListener('error', event => closeWorker(current, event.error ?? event.message));
+  current.addEventListener('messageerror', event => closeWorker(current, event));
   worker = current;
   return current;
 }
@@ -187,22 +225,29 @@ async function requestFocus(pixels, includeFaces) {
   if (!pixels || !Number.isInteger(pixels.width) || !Number.isInteger(pixels.height)
     || pixels.width < 16 || pixels.height < 16 || pixels.width * pixels.height > 4_000_000
     || pixels.data?.length !== pixels.width * pixels.height * 4) return emptyFocus;
-  if (!supportsWorkers) return inferPhotoFocus(pixels, includeFaces).catch(() => emptyFocus);
-  try {
-    const current = getWorker();
-    const id = ++nextId;
-    return await new Promise(resolve => {
-      const timer = setTimeout(() => closeWorker(current), 18_000);
-      jobs.set(id, { resolve, timer });
-      try {
-        current.postMessage({ id, pixels, includeFaces });
-      } catch {
-        closeWorker(current);
-      }
-    });
-  } catch {
-    return emptyFocus;
+  if (!supportsWorkers) {
+    try {
+      return await inferPhotoFocus(pixels, includeFaces);
+    } catch (error) {
+      throw new SubjectFocusError(undefined, { cause: error });
+    }
   }
+  let current;
+  try {
+    current = getWorker();
+  } catch (error) {
+    throw new SubjectFocusError(undefined, { cause: error });
+  }
+  const id = ++nextId;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => closeWorker(current, new Error('Subject focus timed out.')), focusDeadline);
+    jobs.set(id, { resolve, reject, timer });
+    try {
+      current.postMessage({ id, pixels, includeFaces });
+    } catch (error) {
+      closeWorker(current, error);
+    }
+  });
 }
 
 /** Return a soft foreground mask aligned with the source ImageData, or null. */

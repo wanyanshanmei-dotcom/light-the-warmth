@@ -1,18 +1,20 @@
 const DATABASE = 'light-the-warmth';
 const STORE = 'artwork';
-const ARTWORK_KEY = 'current';
-const BACKUP_KIND = 'light-the-warmth-artwork';
-const BACKUP_VERSION = 1;
+const JOURNAL = 'journal';
+const BACKUP_KIND = 'light-the-warmth-journal';
+const LEGACY_BACKUP_KIND = 'light-the-warmth-artwork';
 
 const MIB = 1024 * 1024;
 const MAX_IMAGE_BYTES = 24 * MIB;
 const MAX_ARTWORK_IMAGE_BYTES = 42 * MIB;
-const MAX_BACKUP_BYTES = 64 * MIB;
+const MAX_LEGACY_BACKUP_BYTES = 64 * MIB;
+const MAX_BACKUP_BYTES = 256 * MIB;
 const MAX_POINTS = 50000;
 const MAX_IMAGE_SIDE = 16384;
 const MAX_IMAGE_PIXELS = 68 * 1024 * 1024;
 const MAX_MEMORY_TEXT = 100000;
 const MAX_TOTAL_TEXT = 2000000;
+const MAX_TITLE = 120;
 
 const RASTER_TYPES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp',
@@ -21,9 +23,25 @@ const RASTER_TYPES = new Set([
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 1);
+    const request = indexedDB.open(DATABASE, 2);
     let blocked = false;
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+    request.onupgradeneeded = (event) => {
+      const journal = request.result.createObjectStore(JOURNAL);
+      if (event.oldVersion === 0) {
+        request.result.createObjectStore(STORE);
+        return;
+      }
+
+      const store = request.transaction.objectStore(STORE);
+      const previous = store.get('current');
+      previous.onsuccess = () => {
+        if (previous.result === undefined) return;
+        const artwork = { ...previous.result, id: 'first-photo', title: 'First photo', createdAt: null };
+        store.add(artwork, artwork.id);
+        journal.add(journalEntry(artwork), artwork.id);
+        store.delete('current');
+      };
+    };
     request.onerror = () => reject(new Error('Local storage is unavailable.', { cause: request.error }));
     request.onblocked = () => {
       blocked = true;
@@ -41,12 +59,12 @@ function openDatabase() {
   });
 }
 
-async function useArtworkStore(mode, operation) {
+async function useStores(stores, mode, operation) {
   const database = await openDatabase();
   try {
     return await new Promise((resolve, reject) => {
-      const transaction = database.transaction(STORE, mode);
-      const request = operation(transaction.objectStore(STORE));
+      const transaction = database.transaction(stores, mode);
+      const request = operation(transaction);
       transaction.oncomplete = () => resolve(request.result);
       transaction.onabort = () => {
         reject(new Error('The artwork could not be saved or read on this device.', {
@@ -57,6 +75,27 @@ async function useArtworkStore(mode, operation) {
   } finally {
     database.close();
   }
+}
+
+function journalEntry({ id, title, createdAt, photo, memories }) {
+  return { id, title, createdAt, photo, memoryCount: memories.length };
+}
+
+function validateDate(value) {
+  if (value == null) return null;
+  if (!Number.isInteger(value) || value < 0 || value > 8.64e15) {
+    throw new Error('The journal contains an invalid date.');
+  }
+  return value;
+}
+
+function normalizeEntry({ id, title, createdAt }) {
+  const name = typeof title === 'string' ? title.trim() : '';
+  if (name.length > MAX_TITLE) throw new Error('Use a photo title of up to 120 characters.');
+  if (id !== undefined && (typeof id !== 'string' || !id.trim() || id.length > 128 || id === 'current')) {
+    throw new Error('The journal contains an invalid photo identifier.');
+  }
+  return { id, title: name || 'Untitled photo', createdAt: validateDate(createdAt) };
 }
 
 function checkPhotoSize(size) {
@@ -150,7 +189,10 @@ function normalizeArtwork(value, photoSize) {
     if (textLength > MAX_TOTAL_TEXT) throw new Error('The artwork contains too much memory text.');
     memoryPoints.add(point);
     identifiers.add(id);
-    return { point, text, photo, id };
+    const savedAt = validateDate(memory.savedAt);
+    const entry = { point, text, photo, id };
+    if (savedAt !== null) entry.savedAt = savedAt;
+    return entry;
   });
 
   const artwork = { photo: value.photo, width: value.width, height: value.height, points, memories };
@@ -159,19 +201,46 @@ function normalizeArtwork(value, photoSize) {
   return artwork;
 }
 
-export async function loadArtwork() {
-  const value = await useArtworkStore('readonly', (store) => store.get(ARTWORK_KEY));
-  return value === undefined ? null : { ...normalizeArtwork(value, blobSize), revision: value.revision };
+export async function listArtworks() {
+  const entries = await useStores([JOURNAL], 'readonly', (transaction) => transaction.objectStore(JOURNAL).getAll());
+  return entries.sort((left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0));
+}
+
+export async function loadArtwork(id) {
+  const key = id ?? (await listArtworks())[0]?.id;
+  if (key === undefined) return null;
+  const value = await useStores([STORE], 'readonly', (transaction) => transaction.objectStore(STORE).get(key));
+  return value === undefined ? null : {
+    ...normalizeArtwork(value, blobSize),
+    ...normalizeEntry(value),
+    revision: value.revision,
+  };
 }
 
 export async function saveArtwork(artwork, expectedRevision) {
-  const snapshot = { ...normalizeArtwork(artwork, blobSize), revision: crypto.randomUUID() };
+  const entry = normalizeEntry(artwork);
+  const snapshot = {
+    ...normalizeArtwork(artwork, blobSize),
+    ...entry,
+    id: entry.id ?? crypto.randomUUID(),
+    createdAt: entry.id === undefined ? entry.createdAt ?? Date.now() : entry.createdAt,
+    revision: crypto.randomUUID(),
+  };
   let conflict = false;
-  await useArtworkStore('readwrite', (store) => {
-    const request = store.get(ARTWORK_KEY);
+  await useStores([STORE, JOURNAL], 'readwrite', (transaction) => {
+    const store = transaction.objectStore(STORE);
+    const journal = transaction.objectStore(JOURNAL);
+    const metadata = journalEntry(snapshot);
+    if (entry.id === undefined) {
+      journal.add(metadata, snapshot.id);
+      return store.add(snapshot, snapshot.id);
+    }
+    const request = store.get(snapshot.id);
     request.onsuccess = () => {
-      conflict = request.result?.revision !== expectedRevision;
-      if (!conflict) store.put(snapshot, ARTWORK_KEY);
+      conflict = request.result === undefined || request.result.revision !== expectedRevision;
+      if (conflict) return;
+      store.put(snapshot, snapshot.id);
+      journal.put(metadata, snapshot.id);
     };
     return request;
   });
@@ -275,22 +344,29 @@ async function restorePhoto(entry) {
   return photo;
 }
 
-export async function makeBackup(artwork) {
-  const data = normalizeArtwork(artwork, blobSize);
-  data.photo = await encodePhoto(data.photo);
-  for (const memory of data.memories) {
-    if (memory.photo !== null) memory.photo = await encodePhoto(memory.photo);
+export async function makeBackup() {
+  const artworks = await useStores([STORE], 'readonly', (transaction) => transaction.objectStore(STORE).getAll());
+  const header = `{"kind":"${BACKUP_KIND}","version":2,"artworks":[`;
+  const parts = [header];
+  let size = header.length + 2;
+  for (const [index, artwork] of artworks.entries()) {
+    const data = { ...normalizeArtwork(artwork, blobSize), ...normalizeEntry(artwork) };
+    data.photo = await encodePhoto(data.photo);
+    for (const memory of data.memories) {
+      if (memory.photo !== null) memory.photo = await encodePhoto(memory.photo);
+    }
+    const part = new Blob([index ? ',' : '', JSON.stringify(data)]);
+    size += part.size;
+    if (size > MAX_BACKUP_BYTES) throw new Error('The journal is too large to back up.');
+    parts.push(part);
   }
-  const backup = new Blob([JSON.stringify({ kind: BACKUP_KIND, version: BACKUP_VERSION, artwork: data })], {
-    type: 'application/json',
-  });
-  if (backup.size > MAX_BACKUP_BYTES) throw new Error('The artwork is too large to back up.');
-  return backup;
+  parts.push(']}');
+  return new Blob(parts, { type: 'application/json' });
 }
 
-export async function readBackup(file) {
+async function readBackup(file) {
   if (!(file instanceof Blob) || !file.size || file.size > MAX_BACKUP_BYTES) {
-    throw new Error('Choose a valid backup of up to 64 MB.');
+    throw new Error('Choose a valid journal backup of up to 256 MB.');
   }
 
   let parsed;
@@ -299,15 +375,56 @@ export async function readBackup(file) {
   } catch (error) {
     throw new Error('The backup could not be read as JSON.', { cause: error });
   }
-  if (!parsed || parsed.kind !== BACKUP_KIND || parsed.version !== BACKUP_VERSION) {
-    throw new Error('This file is not a supported Light the Warmth backup.');
+  let entries;
+  if (parsed?.kind === LEGACY_BACKUP_KIND && parsed.version === 1) {
+    if (file.size > MAX_LEGACY_BACKUP_BYTES) throw new Error('Choose an older photo backup of up to 64 MB.');
+    entries = [parsed.artwork];
+  } else if (parsed?.kind === BACKUP_KIND && parsed.version === 2 && Array.isArray(parsed.artworks)) {
+    entries = parsed.artworks;
+  } else {
+    throw new Error('This file is not a supported The Warmth We Keep backup.');
   }
 
   // Validate the entire layout and media budget before attempting any image decode.
-  const data = normalizeArtwork(parsed.artwork, encodedSize);
-  data.photo = await restorePhoto(data.photo);
-  for (const memory of data.memories) {
-    if (memory.photo !== null) memory.photo = await restorePhoto(memory.photo);
+  const identifiers = new Set();
+  const artworks = entries.map((artwork) => {
+    const data = { ...normalizeArtwork(artwork, encodedSize), ...normalizeEntry(artwork) };
+    if (data.id !== undefined) {
+      if (identifiers.has(data.id)) throw new Error('The backup contains a duplicate photo.');
+      identifiers.add(data.id);
+    }
+    return data;
+  });
+  for (const artwork of artworks) {
+    artwork.photo = await restorePhoto(artwork.photo);
+    for (const memory of artwork.memories) {
+      if (memory.photo !== null) memory.photo = await restorePhoto(memory.photo);
+    }
   }
-  return data;
+  return artworks;
+}
+
+export async function restoreBackup(file) {
+  const artworks = await readBackup(file);
+  const added = [];
+  await useStores([STORE, JOURNAL], 'readwrite', (transaction) => {
+    const store = transaction.objectStore(STORE);
+    const journal = transaction.objectStore(JOURNAL);
+    const request = journal.getAllKeys();
+    request.onsuccess = () => {
+      const occupied = new Set(request.result);
+      for (const artwork of artworks) {
+        // Preserve both copies if this photo has already been edited in this browser.
+        const id = artwork.id === undefined || occupied.has(artwork.id) ? crypto.randomUUID() : artwork.id;
+        const restored = { ...artwork, id, revision: crypto.randomUUID() };
+        const metadata = journalEntry(restored);
+        occupied.add(id);
+        store.add(restored, id);
+        journal.add(metadata, id);
+        added.push(metadata);
+      }
+    };
+    return request;
+  });
+  return added;
 }

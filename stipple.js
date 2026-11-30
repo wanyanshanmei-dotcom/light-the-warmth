@@ -1,4 +1,4 @@
-import { getPhotoFocus } from './foreground.js?v=20261130';
+import { getPhotoFocus, SubjectFocusError } from './foreground.js?v=journal-focus';
 import * as geometry from './vendor/d3-delaunay.min.js';
 
 const Delaunay = geometry.Delaunay ?? geometry.default?.Delaunay ?? globalThis.d3.Delaunay;
@@ -269,6 +269,11 @@ export function samplePixels(pixels, foreground = null, anchors = [], faces = []
 
 export async function samplePhoto(blob, { focusSubject = false, anchors = [] } = {}) {
   const pixels = await readPixels(blob);
-  const focus = focusSubject ? await getPhotoFocus(pixels).catch(() => null) : null;
-  return samplePixels(pixels, focus?.mask, anchors, focus?.faces);
+  if (!focusSubject) return samplePixels(pixels, null, anchors);
+
+  const { mask, faces } = await getPhotoFocus(pixels);
+  if (!mask) {
+    throw new SubjectFocusError('Subject focus could not separate the subject from the background. Try another photo or turn off Focus on the subject.');
+  }
+  return samplePixels(pixels, mask, anchors, faces);
 }
