@@ -3,21 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Turn photographs into dot portraits and save the memories they hold.">
+  <meta name="description" content="Turn photos into dot portraits. Add a memory to light a dot.">
   <title>The Warmth We Keep · Shanmei Wanyan</title>
-  <link rel="stylesheet" href="./style.css?v=one-page">
+  <link rel="stylesheet" href="./style.css?v=landing">
   <script type="module" src="./portfolio.js?v=exact-x"></script>
 </head>
 <body class="portfolio-page">
-  <header class="site-header shell">
-    <a class="wordmark" href="./index.html">Shanmei Wanyan</a>
-    <a class="quiet-link" href="./studio.html">Try it for yourself</a>
-  </header>
   <main class="shell">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
         <h1 id="title">The Warmth<br>We Keep</h1>
-        <p>Turn photographs into dot portraits and save the memories they hold.</p>
+        <p>Turn photos into dot portraits. Add a memory to light a dot.</p>
       </div>
       <figure class="cover" id="example">
         <div class="artwork cover-art">
@@ -28,24 +24,15 @@
           <input type="range" id="lighting-position" min="0" max="3600" step="1" value="1080" aria-label="Light the photograph from left to right">
           <output id="lighting-count" for="lighting-position" aria-live="off"></output>
         </div>
-        <figcaption>The artist’s family dog</figcaption>
       </figure>
       <div class="hero-action"><a class="button button-primary" href="./studio.html">Try it for yourself</a></div>
     </section>
-    <section class="project-note" aria-label="About the project">
-      <h2>A place for a memory</h2>
-      <div>
-        <p>Choose a photograph to see its dot portrait and read the memories you’ve left. Each new memory lights the next dot from left to right. Dots that share the same horizontal position light from top to bottom.</p>
-        <details>
-          <summary>Image and method credits</summary>
-          <p>The opening photograph comes from the artist’s family archive. A local <a href="https://developer.apple.com/documentation/vision/vngenerateforegroundinstancemaskrequest">Apple Vision subject mask</a> guides where its 3,600 dots go. The dog receives most of the dots, and a faint background preserves a sense of place. VoroPlex Example 10 was used to refine the placement offline.</p>
-          <p>The density rule adapts the <a href="https://github.com/math-code-art/tutorials/blob/main/voronoi-photo-mosaic/adaptive_sampling_art.ipynb">Math, Code &amp; Art adaptive sampling notebook</a> for light dots on a dark background. <a href="https://onlinelibrary.wiley.com/doi/10.1111/j.1467-8659.2008.01259.x">Feature-guided Image Stippling</a> is a related research precedent.</p>
-          <p>VoroPlex is by Jiayin Lu, Peihang Lin, Mucheng Zhu, Shanmei Wanyan, Ying Jiang, Chris H. Rycroft, and Chenfanfu Jiang. <a href="./assets/VoroPlex-LICENSE.txt">License and acknowledgments</a>.</p>
-          <p>New photographs become ink dots on warm paper. The browser follows the photograph’s shadows and details, with more room for the eyes, nose, and mouth in detected faces. Each dot can hold a memory. <a href="./models/ATTRIBUTION.md">Model and runtime credits</a>.</p>
-          <p><a href="https://www.cs.ucdavis.edu/~ma/SIGGRAPH02/course23/notes/papers/Secord.pdf">Adrian Secord’s weighted Voronoi stippling paper</a> is a technical precedent. <a href="https://wiki.evilmadscientist.com/StippleGen">StippleGen</a> is a related tool.</p>
-        </details>
-      </div>
-    </section>
+    <details class="project-credits">
+      <summary>Image and method credits</summary>
+      <p>The photograph comes from the artist’s family archive. Its dot layout uses an <a href="https://developer.apple.com/documentation/vision/vngenerateforegroundinstancemaskrequest">Apple Vision subject mask</a>, the <a href="https://github.com/math-code-art/tutorials/blob/main/voronoi-photo-mosaic/adaptive_sampling_art.ipynb">Math, Code &amp; Art adaptive sampling notebook</a>, and VoroPlex Example 10.</p>
+      <p>VoroPlex is by Jiayin Lu, Peihang Lin, Mucheng Zhu, Shanmei Wanyan, Ying Jiang, Chris H. Rycroft, and Chenfanfu Jiang. <a href="./assets/VoroPlex-LICENSE.txt">License and acknowledgments</a>.</p>
+      <p>Related work includes <a href="https://onlinelibrary.wiley.com/doi/10.1111/j.1467-8659.2008.01259.x">Feature-guided Image Stippling</a>, <a href="https://www.cs.ucdavis.edu/~ma/SIGGRAPH02/course23/notes/papers/Secord.pdf">Adrian Secord’s weighted Voronoi stippling paper</a>, and <a href="https://wiki.evilmadscientist.com/StippleGen">StippleGen</a>. <a href="./models/ATTRIBUTION.md">Model and runtime credits</a>.</p>
+    </details>
   </main>
 </body>
 </html>
