@@ -1,7 +1,6 @@
 import { drawArtwork } from './artwork.js';
 import { orderLightingPoints } from './lighting.js?v=exact-x';
-import { samplePhoto } from './stipple.js?v=journal-focus';
-import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=journal-1';
+import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=photo-picker';
 
 const get = id => document.getElementById(id);
 const stage = get('stage');
@@ -10,6 +9,7 @@ const canvas = get('picture');
 const form = get('memory-form');
 const noteInput = get('memory-text');
 const photoInput = get('memory-file');
+const mainPhoto = get('main-photo');
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 
 let personal = null;
@@ -72,7 +72,7 @@ function canLeaveDraft() {
 function setBusy(value) {
   busy = value;
   stage.setAttribute('aria-busy', String(value));
-  for (const id of ['choose-photo', 'add-memory', 'save-memory', 'cancel-memory', 'delete-memory',
+  for (const id of ['add-memory', 'save-memory', 'cancel-memory', 'delete-memory',
     'refresh-photo', 'export-backup', 'import-backup', 'focus-subject', 'main-photo', 'backup-file',
     'retry-focus', 'retry-full', 'apply-focus']) {
     get(id).disabled = value;
@@ -404,11 +404,15 @@ async function prepareArtwork(file, previous = null) {
   try {
     photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
+    const { samplePhoto } = await import('./stipple.js?v=journal-focus').catch(error => {
+      throw new Error('Photo processing could not load. Check your connection and reload this page.', { cause: error });
+    });
     const sampled = await samplePhoto(photo, { focusSubject, anchors });
     const firstAnchor = sampled.points.length - anchors.length;
     const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
     const title = file.name?.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Untitled photograph';
     const next = { ...previous, ...sampled, photo, memories, title: previous?.title ?? title };
+    await journalReady;
     rememberPhoto(await saveArtwork(next, previous?.revision));
     openPhoto(personal);
     message(previous ? 'Photograph updated. Saved memories are in the same places.' : 'Photograph added.');
@@ -425,11 +429,12 @@ async function prepareArtwork(file, previous = null) {
   }
 }
 
-get('main-photo').addEventListener('change', event => {
-  const file = event.target.files[0];
-  event.target.value = '';
+function readSelectedPhoto() {
+  const file = mainPhoto.files[0];
+  mainPhoto.value = '';
   void prepareArtwork(file);
-});
+}
+mainPhoto.addEventListener('change', readSelectedPhoto);
 
 get('backup-file').addEventListener('change', async event => {
   const file = event.target.files[0];
@@ -438,6 +443,7 @@ get('backup-file').addEventListener('change', async event => {
   setBusy(true);
   message('Reading your backup…');
   try {
+    await journalReady;
     const imported = await restoreBackup(file);
     journals = await listArtworks();
     openPhoto(await loadArtwork(imported[0]?.id ?? personal?.id ?? journals[0]?.id));
@@ -497,7 +503,6 @@ stage.addEventListener('wheel', event => {
     event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
 }, { passive: false });
 
-get('choose-photo').addEventListener('click', () => get('main-photo').click());
 for (const [button, focus] of [['retry-focus', true], ['retry-full', false]]) {
   get(button).addEventListener('click', () => {
     if (!retryPhoto) return;
@@ -527,16 +532,19 @@ get('delete-memory').addEventListener('click', () => {
 get('zoom-in').addEventListener('click', () => changeZoom(zoom * 1.45));
 get('zoom-out').addEventListener('click', () => changeZoom(zoom / 1.45));
 get('zoom-reset').addEventListener('click', () => { resetView(); applyView(); });
-new ResizeObserver(() => { if (personal) applyView(); }).observe(stage);
+const updateView = () => { if (personal) applyView(); };
+if (typeof ResizeObserver === 'function') new ResizeObserver(updateView).observe(stage);
+else window.addEventListener('resize', updateView);
 
-setBusy(true);
-try {
-  journals = await listArtworks();
-  if (journals.length) personal = await loadArtwork(journals[0].id);
-  showOriginal();
-} catch (error) {
-  message(errorMessage(error, 'Saved photographs could not be opened.'));
-} finally {
-  setBusy(false);
-  render();
-}
+const journalReady = (async () => {
+  try {
+    journals = await listArtworks();
+    if (journals.length) personal = await loadArtwork(journals[0].id);
+    showOriginal();
+  } finally {
+    render();
+  }
+})().catch(error => {
+  if (!busy) message(errorMessage(error, 'Saved photographs could not be opened.'));
+});
+readSelectedPhoto();

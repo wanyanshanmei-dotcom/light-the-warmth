@@ -5,8 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="See your photographs, their dot portraits, and the memories they hold.">
   <title>Studio · The Warmth We Keep</title>
-  <link rel="stylesheet" href="./style.css?v=one-page">
-  <script type="module" src="./studio.js?v=one-page"></script>
+  <link rel="stylesheet" href="./style.css?v=photo-picker">
+  <script type="module">
+    import('./studio.js?v=photo-picker').catch(() => {
+      document.getElementById('status').textContent = 'The photo studio could not load. Check your connection and reload this page.';
+    });
+  </script>
 </head>
 <body class="studio-page">
   <header class="site-header shell">
@@ -23,7 +27,10 @@
     <div id="journal" class="photo-workspace">
       <section class="photo-library" aria-labelledby="library-title">
         <h2 id="library-title">Your photographs</h2>
-        <button type="button" id="choose-photo" class="button-primary" disabled>Add a photo</button>
+        <label id="choose-photo" class="button button-primary photo-picker">
+          Add a photo
+          <input type="file" id="main-photo" accept="image/*">
+        </label>
         <figure id="original-preview" class="original-preview" hidden>
           <figcaption>Original photograph</figcaption>
           <img id="original-photo" alt="">
@@ -96,7 +103,6 @@
       </section>
     </div>
 
-    <input type="file" id="main-photo" accept="image/*" hidden>
     <input type="file" id="backup-file" accept=".json,application/json" hidden>
   </main>
 </body>

@@ -23,8 +23,24 @@ const RASTER_TYPES = new Set([
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 2);
-    let blocked = false;
+    let request;
+    try {
+      request = indexedDB.open(DATABASE, 2);
+    } catch (error) {
+      reject(new Error('This browser is not allowing local photo storage.', { cause: error }));
+      return;
+    }
+    let abandoned = false;
+    const timer = setTimeout(() => {
+      fail(new Error('Local photo storage is taking too long to open. Reload this page to try again.'));
+    }, 12_000);
+
+    function fail(error) {
+      clearTimeout(timer);
+      abandoned = true;
+      reject(error);
+    }
+
     request.onupgradeneeded = (event) => {
       const journal = request.result.createObjectStore(JOURNAL);
       if (event.oldVersion === 0) {
@@ -42,14 +58,12 @@ function openDatabase() {
         store.delete('current');
       };
     };
-    request.onerror = () => reject(new Error('Local storage is unavailable.', { cause: request.error }));
-    request.onblocked = () => {
-      blocked = true;
-      reject(new Error('Close other tabs open to this artwork and try again.'));
-    };
+    request.onerror = () => fail(new Error('Local photo storage is unavailable.', { cause: request.error }));
+    request.onblocked = () => fail(new Error('Close other tabs open to this artwork and try again.'));
     request.onsuccess = () => {
+      clearTimeout(timer);
       const database = request.result;
-      if (blocked) {
+      if (abandoned) {
         database.close();
         return;
       }
