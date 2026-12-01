@@ -35,6 +35,7 @@ button:disabled { opacity: .52; cursor: default; }
 .button-primary { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
 .button-primary:hover:not(:disabled) { background: #f0ce9b; }
 .shell { width: min(100% - 88px, 1320px); margin-inline: auto; }
+.portfolio-page .shell { width: min(100% - clamp(32px, 6vw, 108px), 1660px); }
 .site-header {
   min-height: 78px;
   display: flex;
@@ -53,7 +54,7 @@ h1, h2 { font-family: var(--serif); font-weight: 400; }
   grid-template-areas: "copy cover" "action cover";
   grid-template-rows: 1fr 1fr;
   align-items: center;
-  column-gap: clamp(30px, 5.2vw, 84px);
+  column-gap: clamp(30px, 3.5vw, 64px);
   row-gap: 1.35rem;
   padding-block: clamp(54px, 10vh, 114px) clamp(50px, 8.8vh, 98px);
 }
