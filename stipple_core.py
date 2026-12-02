@@ -1,0 +1,287 @@
+"""Deterministic weighted Voronoi stippling for the photo studio."""
+
+from array import array
+from math import ceil, exp, floor, log1p, sqrt
+from operator import itemgetter
+
+
+POINT_COUNT = 8500
+CANDIDATE_COUNT = 52000
+
+
+def _clamp(value):
+    if value <= 0:
+        return 0
+    if value >= 1:
+        return 1
+    return value
+
+
+def _round_positive(value):
+    # Match the original browser's rounding, including ties at half a pixel.
+    whole = floor(value)
+    return whole + (value - whole >= 0.5)
+
+
+def _random_values():
+    state = 0x7F4A7C15
+    while True:
+        state ^= (state << 13) & 0xFFFFFFFF
+        state ^= state >> 17
+        state ^= (state << 5) & 0xFFFFFFFF
+        yield state / 4294967296
+
+
+def _pixel_tones(width, height, rgba):
+    tones = array("f", [0]) * (width * height)
+    for index in range(len(tones)):
+        offset = index * 4
+        alpha = rgba[offset + 3] / 255
+        luminance = (
+            0.2126 * rgba[offset] + 0.7152 * rgba[offset + 1] + 0.0722 * rgba[offset + 2]
+        ) / 255
+        tones[index] = 1 - alpha * (1 - luminance)
+    return tones
+
+
+def _neighborhood_means(width, height, tones):
+    stride = width + 1
+    sums = array("d", [0]) * (stride * (height + 1))
+    for y in range(height):
+        row = 0
+        for x in range(width):
+            row += tones[y * width + x]
+            sums[(y + 1) * stride + x + 1] = row + sums[y * stride + x + 1]
+
+    def with_radius(radius):
+        columns = [
+            (max(0, x - radius), min(width, x + radius + 1))
+            for x in range(width)
+        ]
+
+        def row_means(y):
+            top = max(0, y - radius)
+            bottom = min(height, y + radius + 1)
+            upper = top * stride
+            lower = bottom * stride
+            return [
+                (sums[lower + right] - sums[lower + left] - sums[upper + right] + sums[upper + left])
+                / ((right - left) * (bottom - top))
+                for left, right in columns
+            ]
+
+        return row_means
+
+    return with_radius
+
+
+def _focus_weight(confidence):
+    t = _clamp((confidence - 0.20) / 0.55)
+    return t * t * (3 - 2 * t)
+
+
+def _tone_bounds(tones, foreground):
+    histogram = [0] * 256
+    count = 0
+    for index, tone in enumerate(tones):
+        if foreground is not None and foreground[index] < 0.5:
+            continue
+        histogram[_round_positive(tone * 255)] += 1
+        count += 1
+
+    def percentile(fraction):
+        total = 0
+        threshold = max(1, count * fraction)
+        for index, frequency in enumerate(histogram):
+            total += frequency
+            if total >= threshold:
+                return index / 255
+        return 1
+
+    return min(0.20, percentile(0.03)), max(0.64, percentile(0.97))
+
+
+def _feature_influence(width, height, faces):
+    if not faces:
+        return None
+    influence = array("f", [0]) * (width * height)
+    for face in faces:
+        strength = min(1, 0.18 / max(0.04, face["width"]))
+        marks = [
+            *((point, 0.14, 0.105, 1) for point in face["eyes"]),
+            (face["nose"], 0.12, 0.14, 0.72),
+            *((point, 0.18, 0.09, 0.82) for point in face["mouth"]),
+        ]
+        for point, spread_x, spread_y, mark_strength in marks:
+            center_x = point["x"] * width
+            center_y = point["y"] * height
+            scale_x = max(1.5, face["width"] * width * spread_x)
+            scale_y = max(1.5, face["height"] * height * spread_y)
+            for y in range(max(0, floor(center_y - scale_y * 2)), min(height, ceil(center_y + scale_y * 2))):
+                dy = (y - center_y) / scale_y
+                for x in range(max(0, floor(center_x - scale_x * 2)), min(width, ceil(center_x + scale_x * 2))):
+                    dx = (x - center_x) / scale_x
+                    distance = dx * dx + dy * dy
+                    index = y * width + x
+                    influence[index] = max(influence[index], exp(-distance / 2) * mark_strength * strength)
+    return influence
+
+
+def _build_density(width, height, tones, foreground, faces):
+    black, white = _tone_bounds(tones, foreground)
+    features = _feature_influence(width, height, faces)
+    density = array("f", [0]) * len(tones)
+    ink = array("f", [0]) * len(tones)
+    fine_radius = max(1, _round_positive(min(width, height) * 0.004))
+    broad_radius = max(fine_radius + 2, _round_positive(min(width, height) * 0.022))
+    means = _neighborhood_means(width, height, tones)
+    fine_means = means(fine_radius)
+    broad_means = means(broad_radius)
+    for y in range(height):
+        row = y * width
+        north = max(0, y - 2) * width
+        south = min(height - 1, y + 2) * width
+        fine_row = fine_means(y)
+        broad_row = broad_means(y)
+        for x in range(width):
+            index = row + x
+            tone = tones[index]
+            fine = fine_row[x]
+            broad = broad_row[x]
+            difference = broad - fine
+            small = 0.58 * fine + 0.42 * tone
+            feature = features[index] if features is not None else 0
+            shade = _clamp((white - small) / (white - black))
+            dark_detail = _clamp(4.3 * difference + 1.2 * max(0, fine - tone))
+            light_detail = _clamp(-3.8 * difference + 3.3 * max(0, tone - fine))
+            # Preserve compact bright reflections in dark material such as a dog's eye.
+            highlight = max(
+                tone, tones[row + max(0, x - 2)], tones[row + min(width - 1, x + 2)],
+                tones[north + x], tones[south + x],
+            )
+            reflection = _clamp((0.38 - broad) / 0.25) * _clamp(
+                (0.65 * highlight + 0.35 * fine - broad - 0.055) / 0.19
+            )
+            contrast = _clamp(3.2 * abs(difference) + 0.9 * abs(fine - tone))
+            focus = _focus_weight(foreground[index]) if foreground is not None else 1
+            ink[index] = _clamp(
+                shade + (0.19 + 0.10 * feature) * dark_detail - 0.28 * light_detail - 0.62 * reflection
+            )
+            # Read the rounded float32 ink value back before computing the density.
+            focus_scale = 0.055 + 0.945 * focus
+            density[index] = (
+                (0.009 + 0.65 * ink[index] ** 1.66 + 0.22 * contrast)
+                * (focus_scale * focus_scale)
+                * (1 + feature * (0.6 + 2.0 * contrast))
+            )
+    return density, ink, features
+
+
+def _select_sites(width, height, density, features, count):
+    random = _random_values().__next__
+    columns = max(1, _round_positive(sqrt(CANDIDATE_COUNT * width / height)))
+    rows = ceil(CANDIDATE_COUNT / columns)
+    candidates = []
+    gap = 0.34 * sqrt(width * height / count)
+    for row in range(rows):
+        for column in range(columns):
+            x = (column + 0.12 + random() * 0.76) * width / columns
+            y = (row + 0.12 + random() * 0.76) * height / rows
+            index = floor(y) * width + floor(x)
+            feature = features[index] if features is not None else 0
+            local_gap = gap * (1 - 0.22 * feature)
+            priority = -log1p(-random()) / density[index]
+            candidates.append((x, y, local_gap, priority))
+
+    candidates.sort(key=itemgetter(3))
+    bins = {}
+    across = ceil(width / gap)
+    sites = array("d")
+    for x, y, local_gap, _ in candidates:
+        cell_x = floor(x / gap)
+        cell_y = floor(y / gap)
+        clear = True
+        for row in range(max(0, cell_y - 1), cell_y + 2):
+            for column in range(max(0, cell_x - 1), min(across, cell_x + 2)):
+                for other_x, other_y, other_gap in bins.get(row * across + column, ()):
+                    dx = x - other_x
+                    dy = y - other_y
+                    limit = min(local_gap, other_gap)
+                    if dx * dx + dy * dy < limit * limit:
+                        clear = False
+                        break
+                if not clear:
+                    break
+            if not clear:
+                break
+        if clear:
+            bins.setdefault(cell_y * across + cell_x, []).append((x, y, local_gap))
+            sites.extend((x, y))
+            if len(sites) == 2 * count:
+                break
+    return sites
+
+
+def _relax_sites(sites, width, height, density, nearest_sites):
+    if len(sites) < 6:
+        return
+    count = len(sites) // 2
+    stride = max(1, ceil(max(width, height) / 360))
+    for pass_number in range(4):
+        sums = array("d", [0]) * len(sites)
+        weights = array("d", [0]) * count
+        # The adapter uses the same triangulation and nearest-site tie breaking
+        # as existing browser artwork, and returns one index per sampled pixel.
+        nearest = iter(nearest_sites(sites, width, height, stride, pass_number).to_py())
+        offset = pass_number % stride
+        for y in range(offset, height, stride):
+            for x in range(offset, width, stride):
+                site = next(nearest)
+                weight = density[y * width + x]
+                weights[site] += weight
+                sums[site * 2] += (x + 0.5) * weight
+                sums[site * 2 + 1] += (y + 0.5) * weight
+        for site, weight in enumerate(weights):
+            if weight > 0:
+                sites[site * 2] += 0.79 * (sums[site * 2] / weight - sites[site * 2])
+                sites[site * 2 + 1] += 0.79 * (sums[site * 2 + 1] / weight - sites[site * 2 + 1])
+    nearest_sites(sites, width, height, stride, 4)
+
+
+def sample_pixels(width, height, rgba, foreground, anchors, faces, nearest_sites):
+    """Return the studio's artwork record, retaining the positions of saved memories."""
+    tones = _pixel_tones(width, height, rgba)
+    density, ink, features = _build_density(width, height, tones, foreground, faces)
+    fraction = 1
+    if foreground is not None:
+        # Keep the original left-to-right accumulation order.
+        total = 0
+        for confidence in foreground:
+            total += _focus_weight(confidence)
+        fraction = total / len(foreground)
+    count = max(1800, _round_positive(POINT_COUNT * min(1, 0.49 + fraction)))
+    sites = _select_sites(width, height, density, features, count)
+    _relax_sites(sites, width, height, density, nearest_sites)
+
+    def read_point(x, y):
+        column = min(width - 1, floor(x * width))
+        row = min(height - 1, floor(y * height))
+        index = row * width + column
+        point = {"x": x, "y": y, "t": 1 - ink[index]}
+        if foreground is not None:
+            point["f"] = _focus_weight(foreground[index])
+        return point
+
+    points = []
+    for index in range(0, len(sites), 2):
+        point = read_point(sites[index] / width, sites[index + 1] / height)
+        strength = (1 - point["t"]) * (0.035 + 0.965 * point.get("f", 1))
+        if strength > 0.078:
+            points.append(point)
+    # Even a blank source can hold a memory.
+    if not points:
+        points.append(read_point(0.5, 0.5))
+    points.sort(key=itemgetter("y", "x"))
+    for anchor in anchors:
+        points.append(read_point(anchor["x"], anchor["y"]))
+    return {"width": width, "height": height, "points": points, "style": "ink"}
