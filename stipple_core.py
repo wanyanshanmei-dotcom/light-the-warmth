@@ -127,9 +127,59 @@ def _feature_influence(width, height, faces):
     return influence
 
 
-def _build_density(width, height, tones, foreground, faces):
+def _attention_fields(width, height, faces, eye_guides):
+    eyes = array("f", [0]) * (width * height) if eye_guides or any(face["eyes"] for face in faces) else None
+    hair = array("f", [0]) * (width * height) if faces else None
+
+    def add_eye(eye, spread_x, spread_y):
+        cx, cy = eye["x"] * width, eye["y"] * height
+        for y in range(max(0, floor(cy - 2 * spread_y)), min(height, ceil(cy + 2 * spread_y))):
+            dy = ((y + 0.5 - cy) / spread_y) ** 2
+            for x in range(max(0, floor(cx - 2 * spread_x)), min(width, ceil(cx + 2 * spread_x))):
+                distance = ((x + 0.5 - cx) / spread_x) ** 2 + dy
+                weight = _clamp((exp(-distance / 2) - 0.135) / 0.865)
+                index = y * width + x
+                eyes[index] = max(eyes[index], weight)
+
+    for face in faces:
+        face_width, face_height = face["width"] * width, face["height"] * height
+        left = face["x"] * width
+        top = face["y"] * height
+        landmarks = face["eyes"]
+        cx = left + face_width / 2
+        cy = top + 0.38 * face_height
+        if landmarks:
+            cy = sum(eye["y"] for eye in landmarks) * height / len(landmarks)
+        if len(landmarks) == 2:
+            cx = sum(eye["x"] for eye in landmarks) * width / 2
+        # Keep the cheeks and facial features. The upper and outer head region
+        # supplies a soft hair prior which the local tone refines below.
+        for y in range(max(0, floor(top - 0.62 * face_height)), min(height, ceil(top + 1.16 * face_height))):
+            above_eyes = _clamp((cy - y - 0.13 * face_height) / (0.28 * face_height))
+            taper = _clamp((top + 1.18 * face_height - y) / (0.33 * face_height))
+            for x in range(max(0, floor(left - 0.46 * face_width)), min(width, ceil(left + 1.46 * face_width))):
+                sideways = abs(x - cx) / face_width
+                side = _clamp((sideways - 0.42) / 0.30)
+                outer = _clamp((1.10 - sideways) / 0.26)
+                index = y * width + x
+                hair[index] = max(hair[index], max(above_eyes, side) * taper * outer)
+        if not eye_guides:
+            spread_x = max(3, 0.124 * face_width)
+            spread_y = max(2, 0.071 * face_height)
+            for eye in face["eyes"]:
+                add_eye(eye, spread_x, spread_y)
+
+    # A corrected set of eye centers takes precedence, including on animal photos.
+    for eye in eye_guides:
+        short_side = min(width, height)
+        add_eye(eye, max(3, 0.039 * short_side), max(2, 0.027 * short_side))
+    return eyes, hair
+
+
+def _build_density(width, height, tones, foreground, faces, eye_guides=()):
     black, white = _tone_bounds(tones, foreground)
     features = _feature_influence(width, height, faces)
+    eyes, hair = _attention_fields(width, height, faces, eye_guides)
     density = array("f", [0]) * len(tones)
     ink = array("f", [0]) * len(tones)
     fine_radius = max(1, _round_positive(min(width, height) * 0.004))
@@ -151,6 +201,8 @@ def _build_density(width, height, tones, foreground, faces):
             difference = broad - fine
             small = 0.58 * fine + 0.42 * tone
             feature = features[index] if features is not None else 0
+            eye = eyes[index] if eyes is not None else 0
+            hair_weight = hair[index] if hair is not None else 0
             shade = _clamp((white - small) / (white - black))
             dark_detail = _clamp(4.3 * difference + 1.2 * max(0, fine - tone))
             light_detail = _clamp(-3.8 * difference + 3.3 * max(0, tone - fine))
@@ -164,23 +216,37 @@ def _build_density(width, height, tones, foreground, faces):
             )
             contrast = _clamp(3.2 * abs(difference) + 0.9 * abs(fine - tone))
             focus = _focus_weight(foreground[index]) if foreground is not None else 1
+            if eye > 0:
+                # Follow nearby contrast at the original sampling resolution.
+                # A strong bright pixel in a dark eye keeps paper between dots.
+                edge = _clamp((abs(tones[row + max(0, x - 1)] - tones[row + min(width - 1, x + 1)])
+                               + abs(tones[max(0, y - 1) * width + x] - tones[min(height - 1, y + 1) * width + x])) * 2.6)
+                contrast = max(contrast, edge)
+                shade = shade * (1 - eye) + eye * _clamp((white - tone) / (white - black))
+                reflection = max(reflection, eye * _clamp((tone - broad - 0.072) / 0.22)
+                                 * _clamp((0.59 - broad) / 0.26))
+            if hair is not None:
+                hair_weight *= (1 - eye) * _clamp((0.48 - broad) / 0.33)
+                hair[index] = hair_weight
             ink[index] = _clamp(
                 shade + (0.19 + 0.10 * feature) * dark_detail - 0.28 * light_detail - 0.62 * reflection
             )
             # Read the rounded float32 ink value back before computing the density.
             focus_scale = 0.055 + 0.945 * focus
             density[index] = (
-                (0.009 + 0.65 * ink[index] ** 1.66 + 0.22 * contrast)
+                (0.009 + 0.65 * ink[index] ** 1.66 + 0.22 * contrast + eye * (0.10 + 0.86 * contrast))
                 * (focus_scale * focus_scale)
-                * (1 + feature * (0.6 + 2.0 * contrast))
+                * (1 + feature * (0.6 + 2.0 * contrast) + 2.8 * eye)
+                * (1 - 0.76 * hair_weight * (1 - 0.56 * contrast))
             )
-    return density, ink, features
+    return density, ink, features, eyes, hair
 
 
-def _select_sites(width, height, density, features, count):
+def _select_sites(width, height, density, features, count, eyes=None):
     random = _random_values().__next__
-    columns = max(1, _round_positive(sqrt(CANDIDATE_COUNT * width / height)))
-    rows = ceil(CANDIDATE_COUNT / columns)
+    candidate_count = CANDIDATE_COUNT if eyes is None else 80000
+    columns = max(1, _round_positive(sqrt(candidate_count * width / height)))
+    rows = ceil(candidate_count / columns)
     candidates = []
     gap = 0.34 * sqrt(width * height / count)
     for row in range(rows):
@@ -189,7 +255,8 @@ def _select_sites(width, height, density, features, count):
             y = (row + 0.12 + random() * 0.76) * height / rows
             index = floor(y) * width + floor(x)
             feature = features[index] if features is not None else 0
-            local_gap = gap * (1 - 0.22 * feature)
+            eye = eyes[index] if eyes is not None else 0
+            local_gap = gap * (1 - max(0.22 * feature, 0.48 * eye))
             priority = -log1p(-random()) / density[index]
             candidates.append((x, y, local_gap, priority))
 
@@ -222,11 +289,13 @@ def _select_sites(width, height, density, features, count):
     return sites
 
 
-def _relax_sites(sites, width, height, density, nearest_sites):
+def _relax_sites(sites, width, height, density, nearest_sites, eyes=None):
     if len(sites) < 6:
         return
     count = len(sites) // 2
-    stride = max(1, ceil(max(width, height) / 360))
+    # The coarse grid can align dense iris dots into rows. Use the complete
+    # pixel grid for portraits with eye guides so small Voronoi cells get samples.
+    stride = 1 if eyes is not None else max(1, ceil(max(width, height) / 360))
     for pass_number in range(4):
         sums = array("d", [0]) * len(sites)
         weights = array("d", [0]) * count
@@ -248,10 +317,10 @@ def _relax_sites(sites, width, height, density, nearest_sites):
     nearest_sites(sites, width, height, stride, 4)
 
 
-def sample_pixels(width, height, rgba, foreground, anchors, faces, nearest_sites):
+def sample_pixels(width, height, rgba, foreground, anchors, faces, nearest_sites, eye_guides=()):
     """Return the studio's artwork record, retaining the positions of saved memories."""
     tones = _pixel_tones(width, height, rgba)
-    density, ink, features = _build_density(width, height, tones, foreground, faces)
+    density, ink, features, eyes, hair = _build_density(width, height, tones, foreground, faces, eye_guides)
     fraction = 1
     if foreground is not None:
         # Keep the original left-to-right accumulation order.
@@ -260,8 +329,8 @@ def sample_pixels(width, height, rgba, foreground, anchors, faces, nearest_sites
             total += _focus_weight(confidence)
         fraction = total / len(foreground)
     count = max(1800, _round_positive(POINT_COUNT * min(1, 0.49 + fraction)))
-    sites = _select_sites(width, height, density, features, count)
-    _relax_sites(sites, width, height, density, nearest_sites)
+    sites = _select_sites(width, height, density, features, count, eyes)
+    _relax_sites(sites, width, height, density, nearest_sites, eyes)
 
     def read_point(x, y):
         column = min(width - 1, floor(x * width))
@@ -270,6 +339,11 @@ def sample_pixels(width, height, rgba, foreground, anchors, faces, nearest_sites
         point = {"x": x, "y": y, "t": 1 - ink[index]}
         if foreground is not None:
             point["f"] = _focus_weight(foreground[index])
+        if eyes is not None and eyes[index] > 0:
+            point["e"] = eyes[index]
+            point["r"] = 1 / sqrt(1 + 1.55 * eyes[index])
+        if hair is not None and hair[index] > 0:
+            point["h"] = hair[index]
         return point
 
     points = []

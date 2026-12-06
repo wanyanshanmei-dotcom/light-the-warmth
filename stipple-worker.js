@@ -7,7 +7,7 @@ let sampler;
 function getSampler() {
   if (!sampler) {
     const runtime = new URL('./vendor/pyodide/', import.meta.url);
-    const source = new URL('./stipple_core.py?v=python', import.meta.url);
+    const source = new URL('./stipple_core.py?v=eye-refinement', import.meta.url);
     sampler = Promise.all([
       loadPyodide({ indexURL: runtime.href }),
       fetch(source).then(response => {
@@ -63,13 +63,14 @@ function createNearestSites() {
   };
 }
 
-self.addEventListener('message', async ({ data: { id, width, height, data, foreground, anchors, faces } }) => {
+self.addEventListener('message', async ({ data: { id, width, height, data, foreground, anchors, faces, eyeGuides } }) => {
   const inputs = [];
   let result;
   try {
     const { python, sample } = await getSampler();
-    for (const value of [data, foreground, anchors, faces]) inputs.push(python.toPy(value));
-    result = sample(width, height, ...inputs, createNearestSites());
+    for (const value of [data, foreground, anchors, faces, eyeGuides ?? []]) inputs.push(python.toPy(value));
+    const [rgba, mask, saved, landmarks, guides] = inputs;
+    result = sample(width, height, rgba, mask, saved, landmarks, createNearestSites(), guides);
     self.postMessage({ id, artwork: result.toJs({ dict_converter: Object.fromEntries }) });
   } catch (error) {
     console.error('Photo processing failed', error);

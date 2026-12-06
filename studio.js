@@ -1,6 +1,6 @@
-import { drawArtwork } from './artwork.js';
-import { orderLightingPoints } from './lighting.js?v=exact-x';
-import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=photo-picker';
+import { drawArtwork } from './artwork.js?v=eye-detail';
+import { orderLightingPoints } from './lighting.js?v=eye-detail';
+import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=auto-focus';
 
 const get = id => document.getElementById(id);
 const stage = get('stage');
@@ -10,6 +10,9 @@ const form = get('memory-form');
 const noteInput = get('memory-text');
 const photoInput = get('memory-file');
 const mainPhoto = get('main-photo');
+const eyeDialog = get('eye-guides-dialog');
+const eyeTarget = get('eye-guide-target');
+const eyeGuideLimit = 8;
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 
 let personal = null;
@@ -29,6 +32,8 @@ let gesture = null;
 let draftRequest = 0;
 let artworkOnCanvas = null;
 let retryPhoto = null;
+let draftEyeGuides = [];
+let eyeCursor = { x: 0.5, y: 0.5 };
 
 const editedMemory = () => personal?.memories.find(memory => memory.point === editingPoint);
 const message = (text = '') => { get('status').textContent = text; };
@@ -74,7 +79,7 @@ function setBusy(value) {
   stage.setAttribute('aria-busy', String(value));
   for (const id of ['add-memory', 'save-memory', 'cancel-memory', 'delete-memory',
     'refresh-photo', 'export-backup', 'import-backup', 'focus-subject', 'main-photo', 'backup-file',
-    'retry-focus', 'retry-full', 'apply-focus']) {
+    'retry-focus', 'retry-full', 'apply-focus', 'mark-eyes']) {
     get(id).disabled = value;
   }
   for (const button of document.querySelectorAll('#journal-photos button, #memory-items button, #markers button')) {
@@ -198,6 +203,7 @@ function renderMemoriesAndPhotos() {
   }
 
   get('refresh-photo').hidden = !personal || !form.hidden;
+  get('mark-eyes').hidden = !personal || !form.hidden;
   get('export-backup').hidden = !journals.length;
   get('add-memory').hidden = !personal || personal.memories.length >= personal.points.length || !form.hidden;
   get('photo-count').hidden = !personal;
@@ -393,7 +399,7 @@ get('remove-photo').addEventListener('click', () => {
   updateAttachment();
 });
 
-async function prepareArtwork(file, previous = null) {
+async function prepareArtwork(file, previous = null, eyeGuides = previous?.eyeGuides ?? []) {
   if (!file || busy || !canLeaveDraft()) return;
   const focusSubject = get('focus-subject').checked;
   retryPhoto = null;
@@ -404,14 +410,19 @@ async function prepareArtwork(file, previous = null) {
   try {
     photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
-    const { samplePhoto } = await import('./stipple.js?v=python').catch(error => {
+    const { samplePhoto } = await import('./stipple.js?v=eye-refinement').catch(error => {
       throw new Error('Photo processing could not load. Check your connection and reload this page.', { cause: error });
     });
-    const sampled = await samplePhoto(photo, { focusSubject, anchors });
+    const sampled = await samplePhoto(photo, { focusSubject, anchors, eyeGuides });
     const firstAnchor = sampled.points.length - anchors.length;
     const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
     const title = file.name?.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Untitled photograph';
-    const next = { ...previous, ...sampled, photo, memories, title: previous?.title ?? title };
+    const next = {
+      ...previous,
+      ...sampled,
+      memoryOrder: 'eye-first',
+      photo, memories, eyeGuides, title: previous?.title ?? title,
+    };
     await journalReady;
     rememberPhoto(await saveArtwork(next, previous?.revision));
     openPhoto(personal);
@@ -421,7 +432,7 @@ async function prepareArtwork(file, previous = null) {
   } catch (error) {
     message(errorMessage(error, 'This photograph could not be opened.'));
     if (photo && error?.name === 'SubjectFocusError') {
-      retryPhoto = { file, previous };
+      retryPhoto = { file, previous, eyeGuides };
       get('photo-retry').hidden = false;
     }
   } finally {
@@ -435,6 +446,83 @@ function readSelectedPhoto() {
   void prepareArtwork(file);
 }
 mainPhoto.addEventListener('change', readSelectedPhoto);
+
+function placeEyeGuide(element, { x, y }) {
+  element.style.left = `${x * 100}%`;
+  element.style.top = `${y * 100}%`;
+}
+
+function renderEyeGuides() {
+  const marks = draftEyeGuides.map(point => {
+    const mark = document.createElement('span');
+    mark.className = 'eye-guide-mark';
+    placeEyeGuide(mark, point);
+    return mark;
+  });
+  get('eye-guide-marks').replaceChildren(...marks);
+  placeEyeGuide(get('eye-guide-cursor'), eyeCursor);
+
+  const count = draftEyeGuides.length;
+  const saved = personal.eyeGuides ?? [];
+  const changed = count !== saved.length || draftEyeGuides.some((point, index) =>
+    point.x !== saved[index].x || point.y !== saved[index].y
+  );
+  get('eye-guides-count').textContent = count === eyeGuideLimit
+    ? `Up to ${eyeGuideLimit} eyes can be marked.`
+    : `${count} ${count === 1 ? 'eye' : 'eyes'} marked`;
+  get('remove-eye-guide').disabled = !count;
+  get('apply-eye-guides').disabled = !changed;
+}
+
+get('mark-eyes').addEventListener('click', () => {
+  if (!personal || busy || !originalUrl || !form.hidden) return;
+  draftEyeGuides = [...(personal.eyeGuides ?? [])];
+  eyeCursor = { x: 0.5, y: 0.5 };
+  get('eye-guide-photo').src = originalUrl;
+  renderEyeGuides();
+  eyeDialog.showModal();
+  eyeTarget.focus();
+});
+
+eyeTarget.addEventListener('click', event => {
+  const frame = eyeTarget.getBoundingClientRect();
+  if (!(frame.width && frame.height)) return;
+  if (event.detail > 0) {
+    eyeCursor = {
+      x: Math.max(0, Math.min(1, (event.clientX - frame.left) / frame.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - frame.top) / frame.height)),
+    };
+  }
+  const existing = draftEyeGuides.findIndex(point =>
+    Math.hypot((point.x - eyeCursor.x) * frame.width, (point.y - eyeCursor.y) * frame.height) < 8
+  );
+  if (existing >= 0) draftEyeGuides.splice(existing, 1);
+  else if (draftEyeGuides.length < eyeGuideLimit) draftEyeGuides.push(eyeCursor);
+  renderEyeGuides();
+});
+
+eyeTarget.addEventListener('keydown', event => {
+  const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+  if (!direction) return;
+  event.preventDefault();
+  const step = event.shiftKey ? 0.05 : 0.01;
+  eyeCursor = {
+    x: Math.max(0, Math.min(1, eyeCursor.x + direction[0] * step)),
+    y: Math.max(0, Math.min(1, eyeCursor.y + direction[1] * step)),
+  };
+  placeEyeGuide(get('eye-guide-cursor'), eyeCursor);
+});
+
+get('remove-eye-guide').addEventListener('click', () => {
+  draftEyeGuides.pop();
+  renderEyeGuides();
+  if (get('remove-eye-guide').disabled) eyeTarget.focus();
+});
+get('cancel-eye-guides').addEventListener('click', () => eyeDialog.close());
+get('apply-eye-guides').addEventListener('click', () => {
+  eyeDialog.close();
+  void prepareArtwork(personal.photo, personal, draftEyeGuides);
+});
 
 get('backup-file').addEventListener('change', async event => {
   const file = event.target.files[0];
@@ -507,7 +595,7 @@ for (const [button, focus] of [['retry-focus', true], ['retry-full', false]]) {
   get(button).addEventListener('click', () => {
     if (!retryPhoto) return;
     get('focus-subject').checked = focus;
-    void prepareArtwork(retryPhoto.file, retryPhoto.previous);
+    void prepareArtwork(retryPhoto.file, retryPhoto.previous, retryPhoto.eyeGuides);
   });
 }
 get('apply-focus').addEventListener('click', () => {

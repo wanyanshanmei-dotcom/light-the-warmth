@@ -73,7 +73,7 @@ function drawInkPortrait(context, artwork, width, height, spacing) {
   for (const point of artwork.points) {
     const ink = (1 - point.t) * (0.035 + 0.965 * (point.f ?? 1));
     context.globalAlpha = 0.10 + 0.88 * ink ** 0.58;
-    const radius = dotScale * (0.072 + 0.17 * ink ** 0.87);
+    const radius = dotScale * (0.072 + 0.17 * ink ** 0.87) * (point.r ?? 1);
     paintDot(context, point.x * width, point.y * height, radius, '#332417');
   }
   context.globalAlpha = 1;

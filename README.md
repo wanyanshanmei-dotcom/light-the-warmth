@@ -1,9 +1,35 @@
 # The Warmth We Keep
 
-An interactive dot portrait and memory studio by Shanmei Wanyan. Choose a photograph to see the original, portrait, and memories together. New memories automatically light dots from left to right, with top-to-bottom order when the horizontal coordinates are equal. Photographs and memories stay in the browser. The studio can download a collection backup or import a previous backup.
+An interactive dot portrait and memory studio by Shanmei Wanyan. Choose a photograph to see the original, its dot portrait, and its memories together. Photographs and memories stay in the browser. The studio can download a collection backup or import a previous backup.
 
 [Artist’s example](https://wanyanshanmei-dotcom.github.io/light-the-warmth/#example) · [Try it for yourself](https://wanyanshanmei-dotcom.github.io/light-the-warmth/studio.html)
 
-The browser studio uses Python to generate new dot portraits. [Pyodide](https://pyodide.org/) runs the [sampler](stipple_core.py) on the device.
+## How a photograph becomes a dot portrait
 
-GitHub Pages publishes the root of the main branch. Serve this repository with `python3 -m http.server 4173` for local development. See [foreground model and runtime credits](models/ATTRIBUTION.md) and [VoroPlex attribution](assets/VoroPlex-LICENSE.txt).
+1. YOLOX Nano finds people and animals in the photograph. PPHumanSeg builds the mask for human-only portraits. U²-Netp handles pets, mixed scenes, and photos with an unfamiliar subject.
+2. YuNet finds a face crop, then MediaPipe Face Landmarker locates the iris centers. For a single mammal without a person in the image, RTMPose-m AP-10K locates animal eyes. The loopback preview can use HRNet-W32 when RTMPose returns no usable eye. **Mark eyes** lets you refine the result in the studio.
+3. The Python sampler gives the subject more dots and adds smaller dots around accepted eye locations. It uses four rounds of weighted Voronoi refinement. Pyodide runs the sampler in the browser. Saved memories keep their original locations when a portrait is reprocessed.
+
+[Foreground model and runtime credits](models/ATTRIBUTION.md) · [VoroPlex attribution](assets/VoroPlex-LICENSE.txt)
+
+## Local preview
+
+Run `python3 preview.py`, then open [the studio](http://127.0.0.1:4173/studio.html). The public site is served from the root of `main` by GitHub Pages. The optional HRNet checkpoint is loaded only on the loopback preview, after RTMPose returns no usable eye. It lives at `review/models/hrnet-w32-ap10k-local.onnx`. See the [model credits](models/ATTRIBUTION.md) for its origin and current redistribution status.
+
+### Optional HRNet-W32 fallback for local review
+
+RTMPose-m runs in the public studio. The loopback preview can also consult HRNet-W32 when RTMPose returns no accepted eye. Install the optional checkpoint locally because its public redistribution terms remain unverified.
+
+From the checkout root, use Python 3.13. The following package versions reproduced the audit file on macOS.
+
+```sh
+warmth_setup="$(mktemp -d)"
+python3.13 -m venv "$warmth_setup/venv"
+warmth_python="$warmth_setup/venv/bin/python"
+"$warmth_python" -m pip install numpy==2.5.5 onnx==1.22.0 torch==2.15.0
+curl -fL 'https://download.openmmlab.com/mmpose/animal/hrnet/hrnet_w32_ap10k_256x256-18aac840_20211029.pth' -o "$warmth_setup/hrnet.pth"
+"$warmth_python" tools/build_hrnet.py "$warmth_setup/hrnet.pth"
+"$warmth_python" preview.py
+```
+
+Open [the local studio](http://127.0.0.1:4173/studio.html). The converter checks the official checkpoint's SHA-256 before loading its weights. It writes `review/models/hrnet-w32-ap10k-local.onnx` with the left eye, right eye and nose heatmaps and per-output-channel INT8 weight storage. Audit SHA-256: `2ed40e459683a74ee1bc2df51e25cc5778c5080756ba0302ade18c9d8084ae3b`. Keep the downloaded and generated weights out of commits and published site bundles. [MMPose model index](https://github.com/open-mmlab/mmpose/blob/main/configs/animal_2d_keypoint/topdown_heatmap/ap10k/hrnet_ap10k.yml)

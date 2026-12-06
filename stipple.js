@@ -1,13 +1,13 @@
-import { getPhotoFocus, SubjectFocusError } from './foreground.js?v=journal-focus';
+import { getPhotoFocus, SubjectFocusError } from './foreground.js?v=eye-refinement';
 
-const MAX_IMAGE_SIDE = 640;
+const MAX_IMAGE_SIDE = 960;
 const requests = new Map();
 let sampler;
 let nextRequest = 0;
 
 function getSampler() {
   if (sampler) return sampler;
-  const worker = new Worker(new URL('./stipple-worker.js?v=python', import.meta.url), { type: 'module' });
+  const worker = new Worker(new URL('./stipple-worker.js?v=eye-refinement', import.meta.url), { type: 'module' });
   worker.addEventListener('message', ({ data: { id, artwork, error } }) => {
     const request = requests.get(id);
     if (!request) return;
@@ -53,13 +53,13 @@ async function readPixels(blob) {
 }
 
 /** Build a stable set of points for a photograph. Anchors retain original memory positions. */
-export async function samplePixels({ width, height, data }, foreground = null, anchors = [], faces = []) {
+export async function samplePixels({ width, height, data }, foreground = null, anchors = [], faces = [], eyeGuides = []) {
   const worker = getSampler();
   const id = ++nextRequest;
   return new Promise((resolve, reject) => {
     requests.set(id, { resolve, reject });
     try {
-      worker.postMessage({ id, width, height, data, foreground, anchors, faces });
+      worker.postMessage({ id, width, height, data, foreground, anchors, faces, eyeGuides });
     } catch (error) {
       requests.delete(id);
       reject(error);
@@ -67,13 +67,13 @@ export async function samplePixels({ width, height, data }, foreground = null, a
   });
 }
 
-export async function samplePhoto(blob, { focusSubject = false, anchors = [] } = {}) {
+export async function samplePhoto(blob, { focusSubject = false, anchors = [], eyeGuides = [] } = {}) {
   const pixels = await readPixels(blob);
-  if (!focusSubject) return samplePixels(pixels, null, anchors);
+  if (!focusSubject) return samplePixels(pixels, null, anchors, [], eyeGuides);
 
-  const { mask, faces } = await getPhotoFocus(pixels);
-  if (!mask) {
+  const { mask, faces, animalEyes } = await getPhotoFocus(pixels, { includeAnimalEyes: !eyeGuides.length });
+  if (!mask && !faces.length && !eyeGuides.length) {
     throw new SubjectFocusError('Subject focus could not separate the subject from the background. Try another photo or turn off Focus on the subject.');
   }
-  return samplePixels(pixels, mask, anchors, faces);
+  return samplePixels(pixels, mask, anchors, faces, eyeGuides.length ? eyeGuides : animalEyes);
 }

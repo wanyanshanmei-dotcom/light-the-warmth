@@ -1,0 +1,5 @@
+# MediaPipe Face Landmarker
+
+- The JavaScript module and WASM files are unmodified files from `@mediapipe/tasks-vision` version 0.10.21. The package specifies Apache 2.0. [Package archive](https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.21.tgz) · [Upstream license](https://github.com/google-ai-edge/mediapipe/blob/v0.10.21/LICENSE)
+- `face_landmarker.task` is Google's unmodified float16 version 1 model. Its SHA-256 value is `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`. Google's model card lists the matching bundle under Apache 2.0. [Official model file](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) · [Model card and license](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker)
+- The Warmth We Keep loads the same-origin landmark runtime locally. It uses iris centers and points on the upper and lower eyelids from the geometry output to guide portrait sampling. The photograph is processed on the device. [Web API](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker?tab=Web)

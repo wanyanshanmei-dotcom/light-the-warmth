@@ -165,15 +165,14 @@ function normalizeArtwork(value, photoSize) {
   }
 
   const points = Array.from(value.points, (point) => {
-    const coordinates = point ? [point.x, point.y, point.t] : [];
-    if (point?.f !== undefined) coordinates.push(point.f);
-    if (!point || !coordinates.every((coordinate) => (
-      Number.isFinite(coordinate) && coordinate >= 0 && coordinate <= 1
-    ))) {
+    const { x, y, t, f, e, h, r } = point ?? {};
+    const optionals = { f, e, h, r };
+    const entries = Object.entries(optionals).filter(([, coordinate]) => coordinate !== undefined);
+    if (![x, y, t, ...entries.map(([, coordinate]) => coordinate)].every(isNormalized)
+      || (r !== undefined && r < 0.45)) {
       throw new Error('The artwork has an invalid point.');
     }
-    const { x, y, t, f } = point;
-    return f === undefined ? { x, y, t } : { x, y, t, f };
+    return { x, y, t, ...Object.fromEntries(entries) };
   });
 
   const memoryPoints = new Set();
@@ -212,7 +211,22 @@ function normalizeArtwork(value, photoSize) {
   const artwork = { photo: value.photo, width: value.width, height: value.height, points, memories };
   if (value.toneField !== undefined) artwork.toneField = normalizeToneField(value.toneField);
   if (value.style === 'ink') artwork.style = value.style;
+  if (value.memoryOrder === 'eye-first') artwork.memoryOrder = value.memoryOrder;
+  if (value.eyeGuides !== undefined) {
+    if (!Array.isArray(value.eyeGuides) || value.eyeGuides.length > 8) {
+      throw new Error('The artwork has invalid eye guides.');
+    }
+    artwork.eyeGuides = Array.from(value.eyeGuides, guide => {
+      const { x, y } = guide ?? {};
+      if (!isNormalized(x) || !isNormalized(y)) throw new Error('The artwork has an invalid eye guide.');
+      return { x, y };
+    });
+  }
   return artwork;
+}
+
+function isNormalized(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
 export async function listArtworks() {
