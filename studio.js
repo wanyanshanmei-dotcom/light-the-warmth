@@ -1,6 +1,6 @@
-import { drawArtwork } from './artwork.js?v=eye-detail';
+import { drawArtwork, pointInPhoto } from './artwork.js?v=original-composition';
 import { orderLightingPoints } from './lighting.js?v=memory-spark';
-import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=portrait-framing';
+import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=original-composition';
 
 const get = id => document.getElementById(id);
 const stage = get('stage');
@@ -188,7 +188,8 @@ function renderPortrait() {
   stopSpark();
   if (!personal) return;
 
-  stage.style.setProperty('--image-ratio', String(personal.width / personal.height / (1 - 2 * PAPER_EDGE)));
+  const frame = personal.frame ?? personal;
+  stage.style.setProperty('--image-ratio', String(frame.width / frame.height / (1 - 2 * PAPER_EDGE)));
   layer.dataset.style = personal.style ?? '';
   if (personal !== artworkOnCanvas) {
     drawArtwork(canvas, personal);
@@ -197,7 +198,7 @@ function renderPortrait() {
   applyView();
 
   for (const [index, entry] of personal.memories.entries()) {
-    const { x, y } = personal.points[entry.point];
+    const { x, y } = pointInPhoto(personal, personal.points[entry.point]);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'memory-dot';
@@ -475,14 +476,18 @@ async function prepareArtwork(file, previous = null) {
   try {
     photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
-    const { samplePhoto } = await import('./stipple.js?v=eyelid-contour').catch(error => {
+    const { samplePhoto } = await import('./stipple.js?v=original-composition').catch(error => {
       throw new Error('Photo processing could not load. Check your connection and reload this page.', { cause: error });
     });
-    const sampled = await samplePhoto(photo, { focusSubject, anchors, autoCrop: !previous, crop: previous?.crop });
+    const sampled = await samplePhoto(photo, {
+      focusSubject, anchors, autoCrop: !previous, crop: previous?.crop,
+      previousCrop: previous?.crop, verifyCrop: !!previous?.crop && !previous.frame,
+    });
     const firstAnchor = sampled.points.length - anchors.length;
     const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
     const title = file.name?.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Untitled photograph';
-    const next = { ...previous, ...sampled, photo, memories, title: previous?.title ?? title };
+    const next = { ...previous, ...sampled, crop: sampled.crop, frame: sampled.frame,
+      photo, memories, title: previous?.title ?? title };
     await journalReady;
     rememberPhoto(await saveArtwork(next, previous?.revision));
     openPhoto(personal);

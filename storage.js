@@ -216,6 +216,14 @@ function normalizeArtwork(value, photoSize) {
     }
     artwork.crop = { left, top, right, bottom };
   }
+  if (value.frame !== undefined) {
+    const { width, height } = value.frame ?? {};
+    if (!artwork.crop || !Number.isInteger(width) || !Number.isInteger(height)
+      || Math.min(width, height) < 1 || Math.max(width, height) > MAX_IMAGE_SIDE) {
+      throw new Error('The artwork has an invalid original frame.');
+    }
+    artwork.frame = { width, height };
+  }
   if (value.toneField !== undefined) artwork.toneField = normalizeToneField(value.toneField);
   if (value.style === 'ink') artwork.style = value.style;
   if (value.memoryOrder === 'eye-first') artwork.memoryOrder = value.memoryOrder;

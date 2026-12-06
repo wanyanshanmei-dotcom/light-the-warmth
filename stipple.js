@@ -1,4 +1,4 @@
-import { getPhotoFocus, getPortraitCrop, SubjectFocusError } from './foreground.js?v=automatic-framing';
+import { getPhotoFocus, getPortraitCrop, SubjectFocusError } from './foreground.js?v=original-composition';
 
 const MAX_IMAGE_SIDE = 960;
 const requests = new Map();
@@ -43,7 +43,21 @@ function drawPixels(image, left, top, sourceWidth, sourceHeight) {
   return context.getImageData(0, 0, width, height);
 }
 
-async function readPhotoPixels(blob, { crop = null, autoCrop = false } = {}) {
+function moveAnchors(anchors, from, to) {
+  if (from === to) return anchors;
+  return anchors.map(anchor => {
+    const x = from ? from.left + anchor.x * (from.right - from.left) : anchor.x;
+    const y = from ? from.top + anchor.y * (from.bottom - from.top) : anchor.y;
+    return {
+      ...anchor,
+      x: to ? (x - to.left) / (to.right - to.left) : x,
+      y: to ? (y - to.top) / (to.bottom - to.top) : y,
+    };
+  });
+}
+
+async function readPhotoPixels(blob, { crop = null, autoCrop = false, verifyCrop = false,
+  anchors = [], previousCrop = null } = {}) {
   const url = URL.createObjectURL(blob);
   try {
     const image = new Image();
@@ -51,17 +65,26 @@ async function readPhotoPixels(blob, { crop = null, autoCrop = false } = {}) {
     await image.decode();
     const { naturalWidth: width, naturalHeight: height } = image;
     let preview;
-    if (!crop && autoCrop) {
+    if (autoCrop || verifyCrop) {
       preview = drawPixels(image, 0, 0, width, height);
-      crop = await getPortraitCrop(preview).catch(() => null);
+      crop = await getPortraitCrop(preview, crop).catch(() => null);
     }
-    if (!crop) return { pixels: preview ?? drawPixels(image, 0, 0, width, height), crop: null };
+    const wholePhoto = () => ({
+      pixels: preview ?? drawPixels(image, 0, 0, width, height),
+      anchors: moveAnchors(anchors, previousCrop, null),
+    });
+    if (!crop) return wholePhoto();
     const left = Math.round(crop.left * width);
     const top = Math.round(crop.top * height);
     const right = Math.round(crop.right * width);
     const bottom = Math.round(crop.bottom * height);
+    // Use the same pixel boundaries for drawing and mapping coordinates.
+    const actualCrop = crop === previousCrop ? crop
+      : { left: left / width, top: top / height, right: right / width, bottom: bottom / height };
+    const localAnchors = moveAnchors(anchors, previousCrop, actualCrop);
+    if (localAnchors.some(({ x, y }) => Math.min(x, y) < 0 || Math.max(x, y) > 1)) return wholePhoto();
     const pixels = drawPixels(image, left, top, right - left, bottom - top);
-    return { pixels, crop };
+    return { pixels, crop: actualCrop, frame: { width, height }, anchors: localAnchors };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -82,10 +105,12 @@ export async function samplePixels({ width, height, data }, foreground = null, a
   });
 }
 
-export async function samplePhoto(blob, { focusSubject = false, anchors = [], crop = null, autoCrop = false } = {}) {
-  const photo = await readPhotoPixels(blob, { crop, autoCrop });
-  const { pixels } = photo;
-  const cropInfo = photo.crop ? { crop: photo.crop } : {};
+export async function samplePhoto(blob, { focusSubject = false, ...options } = {}) {
+  const photo = await readPhotoPixels(blob, focusSubject ? options : {
+    anchors: options.anchors, previousCrop: options.previousCrop,
+  });
+  const { pixels, anchors } = photo;
+  const cropInfo = photo.crop ? { crop: photo.crop, frame: photo.frame } : {};
 
   let signals;
   try {

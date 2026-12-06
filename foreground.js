@@ -247,7 +247,7 @@ async function inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMa
   return { mask: foreground, faces, animalEyes: closed ? [] : eyeResult.eyes };
 }
 
-async function findPortraitCrop(pixels) {
+async function findPortraitCrop(pixels, previousCrop) {
   const { people, animals } = await findPhotoSubjects(pixels);
   if (people.length !== 1 || animals.length) return null;
   const [person] = people;
@@ -257,12 +257,15 @@ async function findPortraitCrop(pixels) {
   const x = face.x + face.width / 2;
   const y = face.y + face.height / 2;
   if (x < person.left || x > person.right || y < person.top || y > person.bottom) return null;
-  const { selectPortraitCrop } = await import('./portrait-crop.js');
-  return selectPortraitCrop(pixels, person, face);
+  const { selectPortraitCrop, protectPortraitCrop } = await import('./portrait-crop.js?v=original-composition');
+  const crop = previousCrop ?? selectPortraitCrop(pixels, person, face);
+  if (!crop) return null;
+  const mask = await inferModel(pixels, human);
+  return protectPortraitCrop(pixels, crop, person, face, mask);
 }
 
-async function analyzePhoto(pixels, { framing, includeFaces, includeAnimalEyes, refineMask }) {
-  if (framing) return { crop: await findPortraitCrop(pixels) };
+async function analyzePhoto(pixels, { framing, previousCrop, includeFaces, includeAnimalEyes, refineMask }) {
+  if (framing) return { crop: await findPortraitCrop(pixels, previousCrop) };
   return inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMask);
 }
 
@@ -361,7 +364,7 @@ export function getPhotoFocus(pixels, { includeAnimalEyes = true, refineMask = t
 }
 
 /** Suggest a normalized portrait crop for one person. */
-export async function getPortraitCrop(pixels) {
-  const { crop } = await requestAnalysis(pixels, { framing: true });
+export async function getPortraitCrop(pixels, previousCrop) {
+  const { crop } = await requestAnalysis(pixels, { framing: true, previousCrop });
   return crop ?? null;
 }

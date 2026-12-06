@@ -108,6 +108,12 @@ export function nearestPoint(artwork, x, y) {
   return index;
 }
 
+export function pointInPhoto(artwork, point) {
+  if (!artwork.frame) return point;
+  const { left, top, right, bottom } = artwork.crop;
+  return { x: left + point.x * (right - left), y: top + point.y * (bottom - top) };
+}
+
 export function drawArtwork(canvas, artwork, {
   litPoints = artwork.memories.map(memory => artwork.points[memory.point]),
   dotOpacity = 1,
@@ -115,9 +121,27 @@ export function drawArtwork(canvas, artwork, {
   const scale = 1600 / Math.max(artwork.width, artwork.height);
   const width = Math.max(1, Math.round(artwork.width * scale));
   const height = Math.max(1, Math.round(artwork.height * scale));
-  canvas.width = width;
-  canvas.height = height;
+  const frame = artwork.frame;
+  const frameScale = frame ? 1600 / Math.max(frame.width, frame.height) : 1;
+  canvas.width = frame ? Math.max(1, Math.round(frame.width * frameScale)) : width;
+  canvas.height = frame ? Math.max(1, Math.round(frame.height * frameScale)) : height;
   const context = canvas.getContext('2d');
+  if (frame) {
+    const { left, top, right, bottom } = artwork.crop;
+    context.fillStyle = '#f4ecdf';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.save();
+    context.translate(left * canvas.width, top * canvas.height);
+    context.scale((right - left) * canvas.width / width, (bottom - top) * canvas.height / height);
+    context.beginPath();
+    context.rect(0, 0, width, height);
+    context.clip();
+  }
+  drawArtworkArea(context, artwork, width, height, litPoints, dotOpacity);
+  if (frame) context.restore();
+}
+
+function drawArtworkArea(context, artwork, width, height, litPoints, dotOpacity) {
   const spacing = Math.sqrt(width * height / artwork.points.length);
   const dotScale = Math.min(spacing, 13.5);
   if (artwork.style === 'ink') {
