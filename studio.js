@@ -1,5 +1,5 @@
 import { drawArtwork } from './artwork.js?v=eye-detail';
-import { orderLightingPoints } from './lighting.js?v=eye-detail';
+import { orderLightingPoints } from './lighting.js?v=memory-spark';
 import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=portrait-framing';
 
 const get = id => document.getElementById(id);
@@ -112,6 +112,21 @@ function resetView() {
   offset = { x: 0, y: 0 };
 }
 
+function flash(element) {
+  if (element.classList.contains('is-flashing')) {
+    element.classList.remove('is-flashing');
+    // Let a second click restart an animation that is still running.
+    void element.offsetWidth;
+  }
+  element.classList.add('is-flashing');
+}
+
+for (const list of [get('markers'), get('memory-items')]) {
+  list.addEventListener('animationend', ({ target, pseudoElement }) => {
+    if (pseudoElement === '::after') target.classList.remove('is-flashing');
+  });
+}
+
 function openMemory(point) {
   if (busy) return;
   const item = get('memory-items').querySelector(`[data-point="${point}"]`);
@@ -125,6 +140,7 @@ function openMemory(point) {
   }
   item.focus({ preventScroll: true });
   item.scrollIntoView({ block: 'nearest' });
+  flash(item);
 }
 
 function renderPortrait() {
@@ -322,7 +338,23 @@ function rememberPhoto(artwork) {
   personal = artwork;
 }
 
-async function persistMemory(memories, success, focusId) {
+function showNewLight(point) {
+  const marker = get('markers').querySelector(`[data-point="${point}"]`);
+  if (!marker) return;
+  if (zoom > 1) {
+    const { x, y } = personal.points[point];
+    const horizontal = (x - 0.5) * stage.clientWidth * zoom;
+    const vertical = (y - 0.5) * stage.clientHeight * zoom;
+    if (Math.abs(horizontal + offset.x) > stage.clientWidth / 2 - 8) offset.x = -horizontal;
+    if (Math.abs(vertical + offset.y) > stage.clientHeight / 2 - 8) offset.y = -vertical;
+    applyView();
+  }
+  marker.focus({ preventScroll: true });
+  marker.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  flash(marker);
+}
+
+async function persistMemory(memories, success, focusId, newPoint = null) {
   setBusy(true);
   try {
     rememberPhoto(await saveArtwork({ ...personal, memories }, personal.revision));
@@ -331,8 +363,12 @@ async function persistMemory(memories, success, focusId) {
     message(success);
     render();
     setBusy(false);
-    const saved = [...get('memory-items').children].find(item => item.dataset.memory === focusId);
-    (saved?.querySelector('button') ?? get('add-memory')).focus();
+    if (newPoint !== null) {
+      showNewLight(newPoint);
+    } else {
+      const saved = [...get('memory-items').children].find(item => item.dataset.memory === focusId);
+      (saved?.querySelector('button') ?? get('add-memory')).focus();
+    }
   } catch (error) {
     formError(errorMessage(error, 'The memory could not be saved.'));
   } finally {
@@ -357,7 +393,7 @@ form.addEventListener('submit', event => {
   };
   const memories = known ? personal.memories.map(item => item.id === id ? record : item)
     : [...personal.memories, record];
-  void persistMemory(memories, known ? 'Memory updated.' : 'Your memory is lit.', id);
+  void persistMemory(memories, known ? 'Memory updated.' : 'Your memory is lit.', id, known ? null : record.point);
 });
 
 photoInput.addEventListener('change', async () => {
@@ -411,12 +447,7 @@ async function prepareArtwork(file, previous = null) {
     const firstAnchor = sampled.points.length - anchors.length;
     const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
     const title = file.name?.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Untitled photograph';
-    const next = {
-      ...previous,
-      ...sampled,
-      memoryOrder: 'eye-first',
-      photo, memories, title: previous?.title ?? title,
-    };
+    const next = { ...previous, ...sampled, photo, memories, title: previous?.title ?? title };
     await journalReady;
     rememberPhoto(await saveArtwork(next, previous?.revision));
     openPhoto(personal);

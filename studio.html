@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="See your photographs, their dot portraits, and the memories they hold.">
   <title>Studio · The Warmth We Keep</title>
-  <link rel="stylesheet" href="./style.css?v=automatic-framing">
+  <link rel="stylesheet" href="./style.css?v=memory-spark">
 </head>
 <body class="studio-page">
   <header class="site-header shell">
@@ -121,7 +121,7 @@
 
       const loadingMessage = 'Loading the photo studio…';
       status.textContent = loadingMessage;
-      import('./studio.js?v=eyelid-contour').then(() => {
+      import('./studio.js?v=memory-spark').then(() => {
         document.getElementById('main-photo').disabled = false;
         if (status.textContent === loadingMessage) status.textContent = '';
       }).catch(error => {
