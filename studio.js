@@ -480,7 +480,7 @@ async function prepareArtwork(file, previous = null) {
       throw new Error('Photo processing could not load. Check your connection and reload this page.', { cause: error });
     });
     const sampled = await samplePhoto(photo, {
-      focusSubject, anchors, autoCrop: !previous, crop: previous?.crop,
+      focusSubject, anchors, autoCrop: !previous?.crop, crop: previous?.crop,
       previousCrop: previous?.crop, verifyCrop: !!previous?.crop && !previous.frame,
     });
     const firstAnchor = sampled.points.length - anchors.length;
