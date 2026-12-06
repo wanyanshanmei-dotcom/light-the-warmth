@@ -7,18 +7,18 @@ An interactive dot portrait and memory studio by Shanmei Wanyan. Choose a photog
 ## How a photograph becomes a dot portrait
 
 1. YOLOX Nano finds people and animals in the photograph. PPHumanSeg builds the mask for human-only portraits. U²-Netp handles pets, mixed scenes, and photos with an unfamiliar subject.
-2. YuNet finds a face crop, then MediaPipe Face Landmarker locates the iris centers. For a single mammal without a person in the image, RTMPose-m AP-10K locates animal eyes. The loopback preview can use HRNet-W32 when RTMPose returns no usable eye. **Mark eyes** lets you refine the result in the studio.
+2. YuNet finds a face crop, then MediaPipe Face Landmarker locates the iris centers. For a single mammal without a person in the image, RTMPose-m AP-10K locates animal eyes. If RTMPose returns no usable eye, the studio turns the photo 180 degrees and confirms a pair of eyes across two crop sizes using the same model. **Mark eyes** lets you refine the result in the studio.
 3. The Python sampler gives the subject more dots and adds smaller dots around accepted eye locations. It uses four rounds of weighted Voronoi refinement. Pyodide runs the sampler in the browser. Saved memories keep their original locations when a portrait is reprocessed.
 
 [Foreground model and runtime credits](models/ATTRIBUTION.md) · [VoroPlex attribution](assets/VoroPlex-LICENSE.txt)
 
 ## Local preview
 
-Run `python3 preview.py`, then open [the studio](http://127.0.0.1:4173/studio.html). The public site is served from the root of `main` by GitHub Pages. The optional HRNet checkpoint is loaded only on the loopback preview, after RTMPose returns no usable eye. It lives at `review/models/hrnet-w32-ap10k-local.onnx`. See the [model credits](models/ATTRIBUTION.md) for its origin and current redistribution status.
+Run `python3 preview.py`, then open [the studio](http://127.0.0.1:4173/studio.html). The public site is served from the root of `main` by GitHub Pages. The optional HRNet checkpoint is loaded only on the loopback preview, after the RTMPose retry returns no usable eye. It lives at `review/models/hrnet-w32-ap10k-local.onnx`. See the [model credits](models/ATTRIBUTION.md) for its origin and current redistribution status.
 
 ### Optional HRNet-W32 fallback for local review
 
-RTMPose-m runs in the public studio. The loopback preview can also consult HRNet-W32 when RTMPose returns no accepted eye. Install the optional checkpoint locally because its public redistribution terms remain unverified.
+RTMPose-m runs in the public studio. The loopback preview can also consult HRNet-W32 when the RTMPose retry returns no accepted eye. Install the optional checkpoint locally because its public redistribution terms remain unverified.
 
 From the checkout root, use Python 3.13. The following package versions reproduced the audit file on macOS.
 

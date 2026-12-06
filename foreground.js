@@ -178,14 +178,19 @@ async function findAnimalEyes(pixels, mask) {
   const bounds = maskBounds(mask, pixels.width, pixels.height);
   if (!bounds) return [];
   try {
-    const landmarks = await poseAnimal(pixels, await loadModel(animalPose), bounds);
+    const model = await loadModel(animalPose);
+    const landmarks = await poseAnimal(pixels, model, bounds);
     const eyes = visibleAnimalEyes(pixels, mask, landmarks);
-    if (eyes.length || !isLocalPreview) return eyes;
-    const [{ refineAnimalEyes }, model] = await Promise.all([
+    if (eyes.length) return eyes;
+    const { recoverAnimalEyes } = await import('./animal-eye-recovery.js');
+    const recovered = await recoverAnimalEyes(pixels, mask, model, bounds);
+    if (recovered.length || !isLocalPreview) return recovered;
+
+    const [{ refineAnimalEyes }, localModel] = await Promise.all([
       import('./animal-eye-refinement.js'),
       loadModel(localAnimalRefinement),
     ]);
-    return await refineAnimalEyes(pixels, mask, model);
+    return await refineAnimalEyes(pixels, mask, localModel);
   } catch {
     return [];
   }
