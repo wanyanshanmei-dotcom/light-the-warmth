@@ -404,7 +404,7 @@ async function prepareArtwork(file, previous = null) {
   try {
     photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
-    const { samplePhoto } = await import('./stipple.js?v=automatic-eyes').catch(error => {
+    const { samplePhoto } = await import('./stipple.js?v=pet-detail').catch(error => {
       throw new Error('Photo processing could not load. Check your connection and reload this page.', { cause: error });
     });
     const sampled = await samplePhoto(photo, { focusSubject, anchors });

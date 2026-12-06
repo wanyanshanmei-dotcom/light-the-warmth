@@ -1,4 +1,4 @@
-import { getPhotoFocus, SubjectFocusError } from './foreground.js?v=automatic-eyes';
+import { getPhotoFocus, SubjectFocusError } from './foreground.js?v=pet-detail';
 
 const MAX_IMAGE_SIDE = 960;
 const requests = new Map();
@@ -72,7 +72,7 @@ export async function samplePhoto(blob, { focusSubject = false, anchors = [] } =
 
   let signals;
   try {
-    signals = await getPhotoFocus(pixels);
+    signals = await getPhotoFocus(pixels, { refineMask: focusSubject });
   } catch (error) {
     if (focusSubject || !(error instanceof SubjectFocusError)) throw error;
     return samplePixels(pixels, null, anchors);

@@ -121,7 +121,7 @@
 
       const loadingMessage = 'Loading the photo studio…';
       status.textContent = loadingMessage;
-      import('./studio.js?v=automatic-eyes').then(() => {
+      import('./studio.js?v=pet-detail').then(() => {
         document.getElementById('main-photo').disabled = false;
         if (status.textContent === loadingMessage) status.textContent = '';
       }).catch(error => {

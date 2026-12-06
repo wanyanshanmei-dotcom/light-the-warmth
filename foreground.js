@@ -176,27 +176,33 @@ async function findPhotoSubjects(pixels) {
 
 async function findAnimalEyes(pixels, mask) {
   const bounds = maskBounds(mask, pixels.width, pixels.height);
-  if (!bounds) return [];
+  if (!bounds) return { eyes: [], mask };
   try {
     const model = await loadModel(animalPose);
     const landmarks = await poseAnimal(pixels, model, bounds);
     const eyes = visibleAnimalEyes(pixels, mask, landmarks);
-    if (eyes.length) return eyes;
+    if (eyes.length === 2) return { eyes, mask };
+    if (eyes.length === 1) {
+      const retry = await import('./animal-shadow-eye.js').then(({ recoverShadowedEye }) =>
+        recoverShadowedEye(pixels, mask, bounds, landmarks, eyes, model,
+          adjusted => inferModel(adjusted, saliency))).catch(() => null);
+      return retry ?? { eyes, mask };
+    }
     const { recoverAnimalEyes } = await import('./animal-eye-recovery.js');
     const recovered = await recoverAnimalEyes(pixels, mask, model, bounds);
-    if (recovered.length) return recovered;
+    if (recovered.length) return { eyes: recovered, mask };
 
     const { recoverUprightEyes } = await import('./animal-upright-eye-recovery.js');
     const upright = await recoverUprightEyes(pixels, mask, model, bounds);
-    if (upright.length || !isLocalPreview) return upright;
+    if (upright.length || !isLocalPreview) return { eyes: upright, mask };
 
     const [{ refineAnimalEyes }, localModel] = await Promise.all([
       import('./animal-eye-refinement.js'),
       loadModel(localAnimalRefinement),
     ]);
-    return await refineAnimalEyes(pixels, mask, localModel);
+    return { eyes: await refineAnimalEyes(pixels, mask, localModel), mask };
   } catch {
-    return [];
+    return { eyes: [], mask };
   }
 }
 
@@ -221,7 +227,7 @@ async function findHumanFaces(pixels, subjects, mask) {
   }
 }
 
-async function inferPhotoFocus(pixels, includeFaces, includeAnimalEyes) {
+async function inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMask) {
   const subjects = await findPhotoSubjects(pixels);
   const personOnly = subjects.people.length > 0 && subjects.animals.length === 0;
   // Use the generic foreground model for pets, groups with pets, and unknown classes.
@@ -229,11 +235,16 @@ async function inferPhotoFocus(pixels, includeFaces, includeAnimalEyes) {
   const secondary = personOnly ? saliency : human;
   const mask = await inferModel(pixels, primary) ?? await inferModel(pixels, secondary);
   const faces = includeFaces && subjects.people.length ? await findHumanFaces(pixels, subjects, mask) : [];
-  const animalEyes = includeAnimalEyes && !subjects.people.length
-    && subjects.animals.length === 1 && subjects.animals[0].mammal
-    ? await findAnimalEyes(pixels, mask)
-    : [];
-  return { mask, faces, animalEyes };
+  const pet = !subjects.people.length && subjects.animals.length === 1 ? subjects.animals[0] : null;
+  if (!mask || !pet?.mammal) return { mask, faces, animalEyes: [] };
+
+  const eyeResult = includeAnimalEyes ? await findAnimalEyes(pixels, mask) : { eyes: [], mask };
+  const closed = eyeResult.eyes.length === 2 && await import('./pet-eye-aperture.js').then(({ areBothPetEyesClosed }) =>
+    areBothPetEyesClosed(pixels, eyeResult.eyes)).catch(() => false);
+  const eyeMask = closed ? mask : eyeResult.mask;
+  const foreground = refineMask ? await import('./pet-mask-recovery.js').then(({ improvePetMask }) =>
+    improvePetMask(pixels, eyeMask, pet, loadRuntime)).catch(() => eyeMask) : eyeMask;
+  return { mask: foreground, faces, animalEyes: closed ? [] : eyeResult.eyes };
 }
 
 const inWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
@@ -241,10 +252,10 @@ const supportsWorkers = typeof Worker === 'function';
 if (inWorker) {
   let queue = Promise.resolve();
   self.addEventListener('message', event => {
-    const { id, pixels, includeFaces, includeAnimalEyes } = event.data;
+    const { id, pixels, includeFaces, includeAnimalEyes, refineMask } = event.data;
     queue = queue.then(async () => {
       try {
-        const { mask, faces, animalEyes } = await inferPhotoFocus(pixels, includeFaces, includeAnimalEyes);
+        const { mask, faces, animalEyes } = await inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMask);
         self.postMessage({ id, mask, faces, animalEyes }, mask ? [mask.buffer] : []);
       } catch (error) {
         self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
@@ -290,13 +301,13 @@ function getWorker() {
   return current;
 }
 
-async function requestFocus(pixels, includeFaces, includeAnimalEyes = false) {
+async function requestFocus(pixels, includeFaces, includeAnimalEyes = false, refineMask = true) {
   if (!pixels || !Number.isInteger(pixels.width) || !Number.isInteger(pixels.height)
     || pixels.width < 16 || pixels.height < 16 || pixels.width * pixels.height > 4_000_000
     || pixels.data?.length !== pixels.width * pixels.height * 4) return emptyFocus;
   if (!supportsWorkers) {
     try {
-      return await inferPhotoFocus(pixels, includeFaces, includeAnimalEyes);
+      return await inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMask);
     } catch (error) {
       throw new SubjectFocusError(undefined, { cause: error });
     }
@@ -312,7 +323,7 @@ async function requestFocus(pixels, includeFaces, includeAnimalEyes = false) {
     const timer = setTimeout(() => closeWorker(current, new Error('Subject focus timed out.')), focusDeadline);
     jobs.set(id, { resolve, reject, timer });
     try {
-      current.postMessage({ id, pixels, includeFaces, includeAnimalEyes });
+      current.postMessage({ id, pixels, includeFaces, includeAnimalEyes, refineMask });
     } catch (error) {
       closeWorker(current, error);
     }
@@ -326,6 +337,6 @@ export async function getForeground(pixels) {
 }
 
 /** Return a foreground mask and normalized landmark hints. */
-export function getPhotoFocus(pixels, { includeAnimalEyes = true } = {}) {
-  return requestFocus(pixels, true, includeAnimalEyes);
+export function getPhotoFocus(pixels, { includeAnimalEyes = true, refineMask = true } = {}) {
+  return requestFocus(pixels, true, includeAnimalEyes, refineMask);
 }
