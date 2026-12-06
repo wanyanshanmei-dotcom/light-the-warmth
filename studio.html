@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="See your photographs, their dot portraits, and the memories they hold.">
   <title>Studio · The Warmth We Keep</title>
-  <link rel="stylesheet" href="./style.css?v=auto-focus">
+  <link rel="stylesheet" href="./style.css?v=automatic-eyes">
 </head>
 <body class="studio-page">
   <header class="site-header shell">
@@ -48,7 +48,6 @@
             </div>
           </div>
           <div class="stage-tools">
-            <button type="button" id="mark-eyes" class="text-button" aria-haspopup="dialog">Mark eyes</button>
             <div class="zoom-controls" role="group" aria-label="Portrait zoom">
               <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
               <button type="button" id="zoom-reset" aria-label="Reset zoom"><span id="zoom-level">100%</span></button>
@@ -91,6 +90,7 @@
           <summary>Photo and backup settings</summary>
           <p>Photographs and memories are saved in this browser.</p>
           <label class="subject-setting"><input type="checkbox" id="focus-subject" checked> Focus on the subject</label>
+          <p>The studio locates eyes automatically.</p>
           <div class="action-row">
             <button type="button" id="refresh-photo" class="text-button" hidden>Reprocess this photo</button>
             <button type="button" id="export-backup" class="text-button" hidden>Download backup</button>
@@ -101,21 +101,6 @@
     </div>
 
     <input type="file" id="backup-file" accept=".json,application/json" hidden>
-    <dialog id="eye-guides-dialog" class="eye-guides-dialog" aria-labelledby="eye-guides-title">
-      <h2 id="eye-guides-title">Mark the eyes</h2>
-      <p id="eye-guides-help">Choose the center of each visible eye. With a keyboard, use the arrow keys to move and Space to mark.</p>
-      <button type="button" id="eye-guide-target" class="eye-guide-target" aria-label="Mark an eye on the original photograph" aria-describedby="eye-guides-help">
-        <img id="eye-guide-photo" alt="" draggable="false">
-        <span id="eye-guide-marks" aria-hidden="true"></span>
-        <span id="eye-guide-cursor" class="eye-guide-cursor" aria-hidden="true"></span>
-      </button>
-      <p id="eye-guides-count" class="eye-guides-count" role="status"></p>
-      <div class="action-row">
-        <button type="button" id="remove-eye-guide" class="text-button">Remove last mark</button>
-        <button type="button" id="cancel-eye-guides">Cancel</button>
-        <button type="button" id="apply-eye-guides" class="button-primary">Update portrait</button>
-      </div>
-    </dialog>
   </main>
   <script>
     (() => {
@@ -136,7 +121,7 @@
 
       const loadingMessage = 'Loading the photo studio…';
       status.textContent = loadingMessage;
-      import('./studio.js?v=public-eye-recovery').then(() => {
+      import('./studio.js?v=automatic-eyes').then(() => {
         document.getElementById('main-photo').disabled = false;
         if (status.textContent === loadingMessage) status.textContent = '';
       }).catch(error => {

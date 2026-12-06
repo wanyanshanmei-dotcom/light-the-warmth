@@ -152,41 +152,6 @@ button.memory-dot:focus-visible { box-shadow: inset 0 0 0 1px var(--gold); outli
 }
 .zoom-controls { display: flex; gap: .25rem; }
 .zoom-controls button { min-width: 44px; padding: .3rem .65rem; font-variant-numeric: tabular-nums; }
-.eye-guides-dialog {
-  width: min(38rem, calc(100% - 2rem));
-  max-height: calc(100% - 2rem);
-  padding: clamp(1rem, 4vw, 1.5rem);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--page);
-  color: var(--ink);
-}
-.eye-guides-dialog::backdrop { background: #080806bf; }
-.eye-guides-dialog p { font-size: .9rem; color: var(--muted); }
-.eye-guide-target {
-  position: relative;
-  display: block;
-  min-height: 0;
-  max-width: 100%;
-  margin: .9rem auto;
-  padding: 0;
-  border: 0;
-  cursor: crosshair;
-}
-.eye-guide-target img { display: block; max-width: 100%; max-height: 50vh; width: auto; height: auto; }
-.eye-guide-mark, .eye-guide-cursor {
-  position: absolute;
-  width: 1.05rem;
-  height: 1.05rem;
-  transform: translate(-50%, -50%);
-  border: 2px solid var(--gold);
-  border-radius: 50%;
-  box-shadow: 0 0 0 1px #17120c;
-  pointer-events: none;
-}
-.eye-guide-cursor { display: none; border-color: #fff7e7; border-style: dashed; }
-.eye-guide-target:focus-visible .eye-guide-cursor { display: block; }
-.eye-guides-count { margin-bottom: .6rem; font-variant-numeric: tabular-nums; }
 .memory-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .field-label { display: block; margin-top: .9rem; margin-bottom: .35rem; }
 textarea {

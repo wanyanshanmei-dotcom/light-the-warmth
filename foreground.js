@@ -184,7 +184,11 @@ async function findAnimalEyes(pixels, mask) {
     if (eyes.length) return eyes;
     const { recoverAnimalEyes } = await import('./animal-eye-recovery.js');
     const recovered = await recoverAnimalEyes(pixels, mask, model, bounds);
-    if (recovered.length || !isLocalPreview) return recovered;
+    if (recovered.length) return recovered;
+
+    const { recoverUprightEyes } = await import('./animal-upright-eye-recovery.js');
+    const upright = await recoverUprightEyes(pixels, mask, model, bounds);
+    if (upright.length || !isLocalPreview) return upright;
 
     const [{ refineAnimalEyes }, localModel] = await Promise.all([
       import('./animal-eye-refinement.js'),

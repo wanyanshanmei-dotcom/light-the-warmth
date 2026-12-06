@@ -1,4 +1,4 @@
-import { getPhotoFocus, SubjectFocusError } from './foreground.js?v=public-eye-recovery';
+import { getPhotoFocus, SubjectFocusError } from './foreground.js?v=automatic-eyes';
 
 const MAX_IMAGE_SIDE = 960;
 const requests = new Map();
@@ -67,13 +67,19 @@ export async function samplePixels({ width, height, data }, foreground = null, a
   });
 }
 
-export async function samplePhoto(blob, { focusSubject = false, anchors = [], eyeGuides = [] } = {}) {
+export async function samplePhoto(blob, { focusSubject = false, anchors = [] } = {}) {
   const pixels = await readPixels(blob);
-  if (!focusSubject) return samplePixels(pixels, null, anchors, [], eyeGuides);
 
-  const { mask, faces, animalEyes } = await getPhotoFocus(pixels, { includeAnimalEyes: !eyeGuides.length });
-  if (!mask && !faces.length && !eyeGuides.length) {
+  let signals;
+  try {
+    signals = await getPhotoFocus(pixels);
+  } catch (error) {
+    if (focusSubject || !(error instanceof SubjectFocusError)) throw error;
+    return samplePixels(pixels, null, anchors);
+  }
+  const { mask, faces, animalEyes } = signals;
+  if (focusSubject && !mask && !faces.length) {
     throw new SubjectFocusError('Subject focus could not separate the subject from the background. Try another photo or turn off Focus on the subject.');
   }
-  return samplePixels(pixels, mask, anchors, faces, eyeGuides.length ? eyeGuides : animalEyes);
+  return samplePixels(pixels, focusSubject ? mask : null, anchors, faces, animalEyes);
 }
