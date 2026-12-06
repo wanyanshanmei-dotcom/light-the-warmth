@@ -1,7 +1,7 @@
 import { detectFaceLandmarks } from './face-landmarks.js';
 import { detectSubjects } from './subject-detector.js';
 import { maskBounds, poseAnimal, visibleAnimalEyes } from './animal-landmarks.js';
-import { refineHumanFaces } from './human-eye-refinement.js';
+import { refineHumanFaces } from './human-eye-refinement.js?v=eye-refinement-2';
 
 // Photography stays inside the worker. Models are served alongside the studio.
 const human = { file: 'pphumanseg.onnx', side: 192 };

@@ -1,7 +1,7 @@
 import { matchHumanFaces } from './subject-detector.js';
 
 const assets = new URL('./vendor/mediapipe/', import.meta.url);
-const MODEL_TIMEOUT_MS = 20_000;
+const MODEL_TIMEOUT_MS = 75_000;
 const FACE_PADDING = 0.28;
 const FACE_CROP_SIDE = 320;
 const MIN_FACE_WIDTH_PX = 16;

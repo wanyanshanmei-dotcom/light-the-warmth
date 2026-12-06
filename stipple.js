@@ -1,4 +1,4 @@
-import { getPhotoFocus, SubjectFocusError } from './foreground.js?v=eye-refinement';
+import { getPhotoFocus, SubjectFocusError } from './foreground.js?v=eye-refinement-2';
 
 const MAX_IMAGE_SIDE = 960;
 const requests = new Map();
