@@ -12,6 +12,7 @@ const noteInput = get('memory-text');
 const photoInput = get('memory-file');
 const mainPhoto = get('main-photo');
 const photoProgress = get('photo-progress');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 const PAPER_EDGE = 0.025;
 stage.style.setProperty('--paper-edge', `${PAPER_EDGE * 100}%`);
@@ -34,6 +35,9 @@ let draftRequest = 0;
 let artworkOnCanvas = null;
 let retryPhoto = null;
 let sparklingMarker = null;
+let progressFrame = 0;
+let progressStage = null;
+let lastProgressFrame = 0;
 
 const editedMemory = () => personal?.memories.find(memory => memory.point === editingPoint);
 const message = (text = '') => { get('status').textContent = text; };
@@ -43,16 +47,51 @@ const memoryCount = count => `${count} ${count === 1 ? 'memory' : 'memories'}`;
 
 function showPhotoProgress(stage, pass = 0) {
   const stages = {
-    reading: [8, 'Reading your photograph…'],
-    framing: [22, 'Checking the composition and subject outline…'],
-    analyzing: [42, 'Finding the subject and eyes…'],
-    sampling: [61, 'Generating the first dot positions…'],
-    pass: [65 + pass * 7, pass < 4 ? `Refining the dot pattern (${pass + 1} of 4)…` : 'Drawing your portrait…'],
-    saving: [97, 'Saving your portrait…'],
+    reading: [4, 12, 'Reading your photograph…'],
+    framing: [13, 26, 'Checking the composition and subject outline…'],
+    analyzing: [27, 54, 'Finding the subject and eyes…'],
+    sampling: [55, 69, 'Generating the first dot positions…'],
+    pass: [70 + pass * 6, Math.min(96, 75 + pass * 6),
+      pass < 4 ? `Refining the dot pattern (${pass + 1} of 4)…` : 'Drawing your portrait…'],
+    saving: [97, 99, 'Saving your portrait…'],
   };
-  const [value, label] = stages[stage];
-  photoProgress.value = value;
+  const [start, limit, label] = stages[stage];
+  progressStage = { start, limit, since: performance.now() };
+  if (reducedMotion.matches) photoProgress.value = start;
+  photoProgress.setAttribute('aria-valuetext', label);
   message(label);
+}
+
+function animatePhotoProgress(now) {
+  const { start, limit, since } = progressStage;
+  // Advance within the current stage while its work runs, without reaching the next stage early.
+  const elapsed = Math.max(0, now - since);
+  const target = start + (limit - start) * elapsed / (elapsed + 2800);
+  const step = Math.min(now - lastProgressFrame, 50);
+  if (!reducedMotion.matches && step > 0) {
+    const value = photoProgress.value;
+    photoProgress.value = value + Math.max(0, target - value) * (1 - Math.exp(-step / 360));
+  }
+  lastProgressFrame = now;
+  progressFrame = requestAnimationFrame(animatePhotoProgress);
+}
+
+async function finishPhotoProgress() {
+  if (reducedMotion.matches || document.hidden) {
+    photoProgress.value = 100;
+    return;
+  }
+  const from = photoProgress.value;
+  const started = performance.now();
+  const finish = now => {
+    const fraction = Math.max(0, Math.min(1, (now - started) / 300));
+    photoProgress.value = from + (100 - from) * (1 - (1 - fraction) ** 2);
+    if (fraction < 1) progressFrame = requestAnimationFrame(finish);
+  };
+  cancelAnimationFrame(progressFrame);
+  progressFrame = requestAnimationFrame(finish);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  photoProgress.value = 100;
 }
 
 function setPicture(element, photo, previousUrl) {
@@ -487,8 +526,11 @@ async function prepareArtwork(file, previous = null) {
   get('photo-retry').hidden = true;
   let photo;
   setBusy(true);
+  photoProgress.value = 0;
   photoProgress.hidden = false;
   showPhotoProgress('reading');
+  lastProgressFrame = performance.now();
+  if (!reducedMotion.matches) progressFrame = requestAnimationFrame(animatePhotoProgress);
   try {
     photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
@@ -508,7 +550,7 @@ async function prepareArtwork(file, previous = null) {
     await journalReady;
     rememberPhoto(await saveArtwork(next, previous?.revision));
     openPhoto(personal);
-    photoProgress.value = 100;
+    await finishPhotoProgress();
     if (previous) message('Photograph updated. Saved memories are in the same places.');
     else message(sampled.crop ? 'Photograph added with portrait framing.' : 'Photograph added.');
     setBusy(false);
@@ -520,6 +562,7 @@ async function prepareArtwork(file, previous = null) {
       get('photo-retry').hidden = false;
     }
   } finally {
+    cancelAnimationFrame(progressFrame);
     photoProgress.hidden = true;
     setBusy(false);
   }
