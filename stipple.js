@@ -7,10 +7,14 @@ let nextRequest = 0;
 
 function getSampler() {
   if (sampler) return sampler;
-  const worker = new Worker(new URL('./stipple-worker.js?v=eyelid-contour', import.meta.url), { type: 'module' });
-  worker.addEventListener('message', ({ data: { id, artwork, error } }) => {
+  const worker = new Worker(new URL('./stipple-worker.js?v=photo-progress', import.meta.url), { type: 'module' });
+  worker.addEventListener('message', ({ data: { id, artwork, error, pass } }) => {
     const request = requests.get(id);
     if (!request) return;
+    if (pass !== undefined) {
+      request.onPass?.(pass);
+      return;
+    }
     requests.delete(id);
     if (error) request.reject(new Error(error));
     else request.resolve(artwork);
@@ -57,7 +61,7 @@ function moveAnchors(anchors, from, to) {
 }
 
 async function readPhotoPixels(blob, { crop = null, autoCrop = false, verifyCrop = false,
-  anchors = [], previousCrop = null } = {}) {
+  anchors = [], previousCrop = null, onProgress } = {}) {
   const url = URL.createObjectURL(blob);
   try {
     const image = new Image();
@@ -66,6 +70,7 @@ async function readPhotoPixels(blob, { crop = null, autoCrop = false, verifyCrop
     const { naturalWidth: width, naturalHeight: height } = image;
     let preview;
     if (autoCrop || verifyCrop) {
+      onProgress?.('framing');
       preview = drawPixels(image, 0, 0, width, height);
       crop = await getPortraitCrop(preview, crop).catch(() => null);
     }
@@ -91,13 +96,13 @@ async function readPhotoPixels(blob, { crop = null, autoCrop = false, verifyCrop
 }
 
 /** Build a stable set of points for a photograph. Anchors retain original memory positions. */
-export async function samplePixels({ width, height, data }, foreground = null, anchors = [], faces = [], eyeGuides = []) {
+export async function samplePixels({ width, height, data }, foreground = null, anchors = [], faces = [], eyeGuides = [], onPass) {
   const worker = getSampler();
   const id = ++nextRequest;
   return new Promise((resolve, reject) => {
-    requests.set(id, { resolve, reject });
+    requests.set(id, { resolve, reject, onPass });
     try {
-      worker.postMessage({ id, width, height, data, foreground, anchors, faces, eyeGuides });
+      worker.postMessage({ id, width, height, data, foreground, anchors, faces, eyeGuides, reportProgress: !!onPass });
     } catch (error) {
       requests.delete(id);
       reject(error);
@@ -105,23 +110,28 @@ export async function samplePixels({ width, height, data }, foreground = null, a
   });
 }
 
-export async function samplePhoto(blob, { focusSubject = false, ...options } = {}) {
-  const photo = await readPhotoPixels(blob, focusSubject ? options : {
-    anchors: options.anchors, previousCrop: options.previousCrop,
-  });
+export async function samplePhoto(blob, { focusSubject = false, onProgress, ...options } = {}) {
+  const framing = focusSubject ? options : { anchors: options.anchors, previousCrop: options.previousCrop };
+  const photo = await readPhotoPixels(blob, { ...framing, onProgress });
   const { pixels, anchors } = photo;
   const cropInfo = photo.crop ? { crop: photo.crop, frame: photo.frame } : {};
+  const render = async (mask, faces, animalEyes) => {
+    onProgress?.('sampling');
+    const onPass = onProgress ? pass => onProgress('pass', pass) : null;
+    return { ...await samplePixels(pixels, mask, anchors, faces, animalEyes, onPass), ...cropInfo };
+  };
 
+  onProgress?.('analyzing');
   let signals;
   try {
     signals = await getPhotoFocus(pixels, { refineMask: focusSubject });
   } catch (error) {
     if (focusSubject || !(error instanceof SubjectFocusError)) throw error;
-    return { ...await samplePixels(pixels, null, anchors), ...cropInfo };
+    return render(null);
   }
   const { mask, faces, animalEyes } = signals;
   if (focusSubject && !mask && !faces.length) {
     throw new SubjectFocusError('Subject focus could not separate the subject from the background. Try another photo or turn off Focus on the subject.');
   }
-  return { ...await samplePixels(pixels, focusSubject ? mask : null, anchors, faces, animalEyes), ...cropInfo };
+  return render(focusSubject ? mask : null, faces, animalEyes);
 }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="See your photographs, their dot portraits, and the memories they hold.">
   <title>Studio · The Warmth We Keep</title>
-  <link rel="stylesheet" href="./style.css?v=long-spark">
+  <link rel="stylesheet" href="./style.css?v=photo-progress">
 </head>
 <body class="studio-page">
   <header class="site-header shell">
@@ -14,6 +14,7 @@
   <main class="shell studio">
     <h1>The Warmth We Keep</h1>
     <p id="status" class="status" role="status"></p>
+    <progress id="photo-progress" class="photo-progress" aria-label="Photograph preparation" aria-describedby="status" value="0" max="100" hidden></progress>
     <noscript><p class="status">Enable JavaScript to create a portrait.</p></noscript>
     <div id="photo-retry" class="photo-retry action-row" hidden>
       <button type="button" id="retry-focus" class="button-primary">Retry subject focus</button>
@@ -124,7 +125,7 @@
 
       const loadingMessage = 'Loading the photo studio…';
       status.textContent = loadingMessage;
-      import('./studio.js?v=original-composition-2').then(() => {
+      import('./studio.js?v=photo-progress').then(() => {
         document.getElementById('main-photo').disabled = false;
         if (status.textContent === loadingMessage) status.textContent = '';
       }).catch(error => {

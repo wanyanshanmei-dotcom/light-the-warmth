@@ -25,10 +25,11 @@ function getSampler() {
   return sampler;
 }
 
-function createNearestSites() {
+function createNearestSites(onPass) {
   let sites;
   let diagram;
   return (source, width, height, stride, pass) => {
+    onPass?.(pass);
     const buffer = source.getBuffer('f64');
     try {
       const values = buffer.data.subarray(buffer.offset, buffer.offset + buffer.shape[0]);
@@ -63,14 +64,15 @@ function createNearestSites() {
   };
 }
 
-self.addEventListener('message', async ({ data: { id, width, height, data, foreground, anchors, faces, eyeGuides } }) => {
+self.addEventListener('message', async ({ data: { id, width, height, data, foreground, anchors, faces, eyeGuides, reportProgress } }) => {
   const inputs = [];
   let result;
   try {
     const { python, sample } = await getSampler();
     for (const value of [data, foreground, anchors, faces, eyeGuides ?? []]) inputs.push(python.toPy(value));
     const [rgba, mask, saved, landmarks, guides] = inputs;
-    result = sample(width, height, rgba, mask, saved, landmarks, createNearestSites(), guides);
+    const onPass = reportProgress ? pass => self.postMessage({ id, pass }) : null;
+    result = sample(width, height, rgba, mask, saved, landmarks, createNearestSites(onPass), guides);
     self.postMessage({ id, artwork: result.toJs({ dict_converter: Object.fromEntries }) });
   } catch (error) {
     console.error('Photo processing failed', error);

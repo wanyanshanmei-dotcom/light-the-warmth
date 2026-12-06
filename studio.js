@@ -11,6 +11,7 @@ const form = get('memory-form');
 const noteInput = get('memory-text');
 const photoInput = get('memory-file');
 const mainPhoto = get('main-photo');
+const photoProgress = get('photo-progress');
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 const PAPER_EDGE = 0.025;
 stage.style.setProperty('--paper-edge', `${PAPER_EDGE * 100}%`);
@@ -39,6 +40,20 @@ const message = (text = '') => { get('status').textContent = text; };
 const errorMessage = (error, fallback) => error instanceof Error ? error.message : fallback;
 const formError = (text = '') => { get('form-error').textContent = text; };
 const memoryCount = count => `${count} ${count === 1 ? 'memory' : 'memories'}`;
+
+function showPhotoProgress(stage, pass = 0) {
+  const stages = {
+    reading: [8, 'Reading your photograph…'],
+    framing: [22, 'Checking the composition and subject outline…'],
+    analyzing: [42, 'Finding the subject and eyes…'],
+    sampling: [61, 'Generating the first dot positions…'],
+    pass: [65 + pass * 7, pass < 4 ? `Refining the dot pattern (${pass + 1} of 4)…` : 'Drawing your portrait…'],
+    saving: [97, 'Saving your portrait…'],
+  };
+  const [value, label] = stages[stage];
+  photoProgress.value = value;
+  message(label);
+}
 
 function setPicture(element, photo, previousUrl) {
   if (previousUrl) URL.revokeObjectURL(previousUrl);
@@ -472,25 +487,28 @@ async function prepareArtwork(file, previous = null) {
   get('photo-retry').hidden = true;
   let photo;
   setBusy(true);
-  message('Preparing your photograph. The first portrait may take longer while the models load.');
+  photoProgress.hidden = false;
+  showPhotoProgress('reading');
   try {
     photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
-    const { samplePhoto } = await import('./stipple.js?v=original-composition').catch(error => {
+    const { samplePhoto } = await import('./stipple.js?v=photo-progress').catch(error => {
       throw new Error('Photo processing could not load. Check your connection and reload this page.', { cause: error });
     });
     const sampled = await samplePhoto(photo, {
       focusSubject, anchors, autoCrop: !previous?.crop, crop: previous?.crop,
-      previousCrop: previous?.crop, verifyCrop: !!previous?.crop && !previous.frame,
+      previousCrop: previous?.crop, verifyCrop: !!previous?.crop && !previous.frame, onProgress: showPhotoProgress,
     });
     const firstAnchor = sampled.points.length - anchors.length;
     const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
     const title = file.name?.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Untitled photograph';
     const next = { ...previous, ...sampled, crop: sampled.crop, frame: sampled.frame,
       photo, memories, title: previous?.title ?? title };
+    showPhotoProgress('saving');
     await journalReady;
     rememberPhoto(await saveArtwork(next, previous?.revision));
     openPhoto(personal);
+    photoProgress.value = 100;
     if (previous) message('Photograph updated. Saved memories are in the same places.');
     else message(sampled.crop ? 'Photograph added with portrait framing.' : 'Photograph added.');
     setBusy(false);
@@ -502,6 +520,7 @@ async function prepareArtwork(file, previous = null) {
       get('photo-retry').hidden = false;
     }
   } finally {
+    photoProgress.hidden = true;
     setBusy(false);
   }
 }
