@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="See your photographs, their dot portraits, and the memories they hold.">
   <title>Studio · The Warmth We Keep</title>
-  <link rel="stylesheet" href="./style.css?v=automatic-eyes">
+  <link rel="stylesheet" href="./style.css?v=portrait-framing">
 </head>
 <body class="studio-page">
   <header class="site-header shell">
@@ -17,7 +17,7 @@
     <noscript><p class="status">Enable JavaScript to create a portrait.</p></noscript>
     <div id="photo-retry" class="photo-retry action-row" hidden>
       <button type="button" id="retry-focus" class="button-primary">Retry subject focus</button>
-      <button type="button" id="retry-full">Use the whole photo</button>
+      <button type="button" id="retry-full">Continue without subject focus</button>
     </div>
 
     <div id="journal" class="photo-workspace">
@@ -27,6 +27,7 @@
           Add a photo
           <input type="file" id="main-photo" accept="image/*" disabled>
         </label>
+        <label class="portrait-crop subject-setting"><input type="checkbox" id="portrait-crop"> Auto-frame new portraits</label>
         <figure id="original-preview" class="original-preview" hidden>
           <figcaption>Original photograph</figcaption>
           <img id="original-photo" alt="">
@@ -55,7 +56,7 @@
             </div>
           </div>
           <div id="focus-reminder" class="focus-reminder" hidden>
-            <p>This portrait shows the whole photo.</p>
+            <p>Subject focus is off.</p>
             <button type="button" id="apply-focus" class="text-button">Apply subject focus</button>
           </div>
         </div>
@@ -121,7 +122,7 @@
 
       const loadingMessage = 'Loading the photo studio…';
       status.textContent = loadingMessage;
-      import('./studio.js?v=pet-detail').then(() => {
+      import('./studio.js?v=portrait-framing').then(() => {
         document.getElementById('main-photo').disabled = false;
         if (status.textContent === loadingMessage) status.textContent = '';
       }).catch(error => {

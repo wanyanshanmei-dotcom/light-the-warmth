@@ -1,6 +1,6 @@
 import { drawArtwork } from './artwork.js?v=eye-detail';
 import { orderLightingPoints } from './lighting.js?v=eye-detail';
-import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=auto-focus';
+import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=portrait-framing';
 
 const get = id => document.getElementById(id);
 const stage = get('stage');
@@ -73,7 +73,7 @@ function setBusy(value) {
   busy = value;
   stage.setAttribute('aria-busy', String(value));
   for (const id of ['add-memory', 'save-memory', 'cancel-memory', 'delete-memory',
-    'refresh-photo', 'export-backup', 'import-backup', 'focus-subject', 'main-photo', 'backup-file',
+    'refresh-photo', 'export-backup', 'import-backup', 'focus-subject', 'portrait-crop', 'main-photo', 'backup-file',
     'retry-focus', 'retry-full', 'apply-focus']) {
     get(id).disabled = value;
   }
@@ -396,6 +396,7 @@ get('remove-photo').addEventListener('click', () => {
 async function prepareArtwork(file, previous = null) {
   if (!file || busy || !canLeaveDraft()) return;
   const focusSubject = get('focus-subject').checked;
+  const autoCrop = !previous && get('portrait-crop').checked;
   retryPhoto = null;
   get('photo-retry').hidden = true;
   let photo;
@@ -404,10 +405,10 @@ async function prepareArtwork(file, previous = null) {
   try {
     photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
-    const { samplePhoto } = await import('./stipple.js?v=pet-detail').catch(error => {
+    const { samplePhoto } = await import('./stipple.js?v=portrait-framing').catch(error => {
       throw new Error('Photo processing could not load. Check your connection and reload this page.', { cause: error });
     });
-    const sampled = await samplePhoto(photo, { focusSubject, anchors });
+    const sampled = await samplePhoto(photo, { focusSubject, anchors, autoCrop, crop: previous?.crop });
     const firstAnchor = sampled.points.length - anchors.length;
     const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
     const title = file.name?.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Untitled photograph';
@@ -420,7 +421,8 @@ async function prepareArtwork(file, previous = null) {
     await journalReady;
     rememberPhoto(await saveArtwork(next, previous?.revision));
     openPhoto(personal);
-    message(previous ? 'Photograph updated. Saved memories are in the same places.' : 'Photograph added.');
+    if (previous) message('Photograph updated. Saved memories are in the same places.');
+    else message(sampled.crop ? 'Photograph added with portrait framing.' : 'Photograph added.');
     setBusy(false);
     get('add-memory').focus({ preventScroll: true });
   } catch (error) {

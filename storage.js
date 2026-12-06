@@ -209,6 +209,13 @@ function normalizeArtwork(value, photoSize) {
   });
 
   const artwork = { photo: value.photo, width: value.width, height: value.height, points, memories };
+  if (value.crop !== undefined) {
+    const { left, top, right, bottom } = value.crop ?? {};
+    if (![left, top, right, bottom].every(isNormalized) || right - left < 0.10 || bottom - top < 0.10) {
+      throw new Error('The artwork has an invalid photograph crop.');
+    }
+    artwork.crop = { left, top, right, bottom };
+  }
   if (value.toneField !== undefined) artwork.toneField = normalizeToneField(value.toneField);
   if (value.style === 'ink') artwork.style = value.style;
   if (value.memoryOrder === 'eye-first') artwork.memoryOrder = value.memoryOrder;

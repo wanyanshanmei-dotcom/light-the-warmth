@@ -247,16 +247,35 @@ async function inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMa
   return { mask: foreground, faces, animalEyes: closed ? [] : eyeResult.eyes };
 }
 
+async function findPortraitCrop(pixels) {
+  const { people, animals } = await findPhotoSubjects(pixels);
+  if (people.length !== 1 || animals.length) return null;
+  const [person] = people;
+  const faces = await detectFaceLandmarks(pixels, await loadModel(faceDetector));
+  if (faces.length !== 1) return null;
+  const [face] = faces;
+  const x = face.x + face.width / 2;
+  const y = face.y + face.height / 2;
+  if (x < person.left || x > person.right || y < person.top || y > person.bottom) return null;
+  const { selectPortraitCrop } = await import('./portrait-crop.js');
+  return selectPortraitCrop(pixels, person, face);
+}
+
+async function analyzePhoto(pixels, { framing, includeFaces, includeAnimalEyes, refineMask }) {
+  if (framing) return { crop: await findPortraitCrop(pixels) };
+  return inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMask);
+}
+
 const inWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
 const supportsWorkers = typeof Worker === 'function';
 if (inWorker) {
   let queue = Promise.resolve();
   self.addEventListener('message', event => {
-    const { id, pixels, includeFaces, includeAnimalEyes, refineMask } = event.data;
+    const { id, pixels, options } = event.data;
     queue = queue.then(async () => {
       try {
-        const { mask, faces, animalEyes } = await inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMask);
-        self.postMessage({ id, mask, faces, animalEyes }, mask ? [mask.buffer] : []);
+        const result = await analyzePhoto(pixels, options);
+        self.postMessage({ id, ...result }, result.mask ? [result.mask.buffer] : []);
       } catch (error) {
         self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
       }
@@ -284,16 +303,16 @@ function getWorker() {
   if (worker) return worker;
   const current = new Worker(import.meta.url, { type: 'module' });
   current.addEventListener('message', event => {
-    const job = jobs.get(event.data.id);
+    const { id, error, ...result } = event.data;
+    const job = jobs.get(id);
     if (!job) return;
-    if (event.data.error) {
-      closeWorker(current, new Error(event.data.error));
+    if (error) {
+      closeWorker(current, new Error(error));
       return;
     }
     clearTimeout(job.timer);
-    jobs.delete(event.data.id);
-    const { mask, faces, animalEyes } = event.data;
-    job.resolve({ mask, faces, animalEyes });
+    jobs.delete(id);
+    job.resolve(result);
   });
   current.addEventListener('error', event => closeWorker(current, event.error ?? event.message));
   current.addEventListener('messageerror', event => closeWorker(current, event));
@@ -301,13 +320,13 @@ function getWorker() {
   return current;
 }
 
-async function requestFocus(pixels, includeFaces, includeAnimalEyes = false, refineMask = true) {
+async function requestAnalysis(pixels, options) {
   if (!pixels || !Number.isInteger(pixels.width) || !Number.isInteger(pixels.height)
     || pixels.width < 16 || pixels.height < 16 || pixels.width * pixels.height > 4_000_000
     || pixels.data?.length !== pixels.width * pixels.height * 4) return emptyFocus;
   if (!supportsWorkers) {
     try {
-      return await inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMask);
+      return await analyzePhoto(pixels, options);
     } catch (error) {
       throw new SubjectFocusError(undefined, { cause: error });
     }
@@ -323,7 +342,7 @@ async function requestFocus(pixels, includeFaces, includeAnimalEyes = false, ref
     const timer = setTimeout(() => closeWorker(current, new Error('Subject focus timed out.')), focusDeadline);
     jobs.set(id, { resolve, reject, timer });
     try {
-      current.postMessage({ id, pixels, includeFaces, includeAnimalEyes, refineMask });
+      current.postMessage({ id, pixels, options });
     } catch (error) {
       closeWorker(current, error);
     }
@@ -332,11 +351,17 @@ async function requestFocus(pixels, includeFaces, includeAnimalEyes = false, ref
 
 /** Return a soft foreground mask aligned with the source ImageData, or null. */
 export async function getForeground(pixels) {
-  const { mask } = await requestFocus(pixels, false);
+  const { mask } = await requestAnalysis(pixels, { refineMask: true });
   return mask;
 }
 
 /** Return a foreground mask and normalized landmark hints. */
 export function getPhotoFocus(pixels, { includeAnimalEyes = true, refineMask = true } = {}) {
-  return requestFocus(pixels, true, includeAnimalEyes, refineMask);
+  return requestAnalysis(pixels, { includeFaces: true, includeAnimalEyes, refineMask });
+}
+
+/** Suggest a normalized portrait crop for one person. */
+export async function getPortraitCrop(pixels) {
+  const { crop } = await requestAnalysis(pixels, { framing: true });
+  return crop ?? null;
 }
