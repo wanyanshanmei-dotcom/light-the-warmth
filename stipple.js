@@ -7,7 +7,7 @@ let nextRequest = 0;
 
 function getSampler() {
   if (sampler) return sampler;
-  const worker = new Worker(new URL('./stipple-worker.js?v=eye-refinement', import.meta.url), { type: 'module' });
+  const worker = new Worker(new URL('./stipple-worker.js?v=eyelid-contour', import.meta.url), { type: 'module' });
   worker.addEventListener('message', ({ data: { id, artwork, error } }) => {
     const request = requests.get(id);
     if (!request) return;

@@ -75,9 +75,13 @@ def _neighborhood_means(width, height, tones):
     return with_radius
 
 
-def _focus_weight(confidence):
-    t = _clamp((confidence - 0.20) / 0.55)
+def _smoothstep(value):
+    t = _clamp(value)
     return t * t * (3 - 2 * t)
+
+
+def _focus_weight(confidence):
+    return _smoothstep((confidence - 0.20) / 0.55)
 
 
 def _tone_bounds(tones, foreground):
@@ -125,6 +129,78 @@ def _feature_influence(width, height, faces):
                     index = y * width + x
                     influence[index] = max(influence[index], exp(-distance / 2) * mark_strength * strength)
     return influence
+
+
+def _eyelid_fields(width, height, faces, tones):
+    """Use the projected eyelids where a round eye weight would obscure detail."""
+    area = rim = opening_weight = detail = None
+    for face in faces:
+        for contour in face.get("eyeContours", ()):
+            outer, inner = contour["outer"], contour["inner"]
+            ox, oy = outer["x"] * width, outer["y"] * height
+            dx = inner["x"] * width - ox
+            dy = inner["y"] * height - oy
+            span = sqrt(dx * dx + dy * dy)
+            if span < 6:
+                continue
+            ux, uy = dx / span, dy / span
+
+            def project(point):
+                px = point["x"] * width - ox
+                py = point["y"] * height - oy
+                return (px * ux + py * uy) / span, py * ux - px * uy
+
+            upper_t, upper_y = project(contour["upper"])
+            lower_t, lower_y = project(contour["lower"])
+            if not (0.20 <= upper_t <= 0.80 and 0.20 <= lower_t <= 0.80):
+                continue
+            opening = abs(upper_y - lower_y) / span
+            narrow = _smoothstep((0.23 - opening) / 0.16)
+            small = 0.78 * _smoothstep((38 - span) / 24)
+            tightness = max(narrow, small) * _smoothstep((span - 6) / 9)
+            if tightness == 0:
+                continue
+            upper_curve = upper_y / (upper_t * (1 - upper_t))
+            lower_curve = lower_y / (lower_t * (1 - lower_t))
+            if area is None:
+                area = array("f", [0]) * (width * height)
+                rim = array("f", [0]) * (width * height)
+                opening_weight = array("f", [0]) * (width * height)
+                detail = array("f", [0]) * (width * height)
+            support = max(2.5, 0.26 * span)
+            line_width = max(0.8, min(2.1, 0.045 * span))
+            pad = support + max(abs(upper_curve), abs(lower_curve)) / 4
+            eye_samples = []
+            for y in range(max(0, floor(min(oy, oy + dy) - pad)), min(height, ceil(max(oy, oy + dy) + pad))):
+                py = y + 0.5 - oy
+                for x in range(max(0, floor(min(ox, ox + dx) - pad)), min(width, ceil(max(ox, ox + dx) + pad))):
+                    px = x + 0.5 - ox
+                    t = (px * ux + py * uy) / span
+                    along = _clamp(t)
+                    taper = _smoothstep(1 - 6 * abs(t - along))
+                    if taper == 0:
+                        continue
+                    curve = along * (1 - along)
+                    normal = py * ux - px * uy
+                    low = min(upper_curve, lower_curve) * curve
+                    high = max(upper_curve, lower_curve) * curve
+                    distance = min(abs(normal - low), abs(normal - high))
+                    index = y * width + x
+                    area[index] = max(area[index], tightness * taper * _smoothstep(1 - distance / support))
+                    rim[index] = max(rim[index], tightness * taper * _smoothstep(1 - distance / line_width))
+                    interior = min(normal - low, high - normal)
+                    if interior > 0:
+                        blend = tightness * _smoothstep(interior / 1.6)
+                        eye_samples.append((tones[index], index, blend))
+            if len(eye_samples) >= 8:
+                eye_samples.sort()
+                black = eye_samples[floor(0.12 * (len(eye_samples) - 1))][0]
+                white = eye_samples[ceil(0.83 * (len(eye_samples) - 1))][0]
+                if white - black >= 0.075:
+                    for tone, index, blend in eye_samples:
+                        opening_weight[index] = max(opening_weight[index], blend)
+                        detail[index] = max(detail[index], blend * _smoothstep((white - tone) / (white - black)))
+    return area, rim, opening_weight, detail
 
 
 def _attention_fields(width, height, faces, eye_guides):
@@ -180,6 +256,9 @@ def _build_density(width, height, tones, foreground, faces, eye_guides=()):
     black, white = _tone_bounds(tones, foreground)
     features = _feature_influence(width, height, faces)
     eyes, hair = _attention_fields(width, height, faces, eye_guides)
+    narrow_eyes, eyelids, opening, eye_tone = (
+        _eyelid_fields(width, height, faces, tones) if not eye_guides else (None, None, None, None)
+    )
     density = array("f", [0]) * len(tones)
     ink = array("f", [0]) * len(tones)
     fine_radius = max(1, _round_positive(min(width, height) * 0.004))
@@ -202,6 +281,8 @@ def _build_density(width, height, tones, foreground, faces, eye_guides=()):
             small = 0.58 * fine + 0.42 * tone
             feature = features[index] if features is not None else 0
             eye = eyes[index] if eyes is not None else 0
+            narrow = narrow_eyes[index] if narrow_eyes is not None else 0
+            inside = opening[index] if opening is not None else 0
             hair_weight = hair[index] if hair is not None else 0
             shade = _clamp((white - small) / (white - black))
             dark_detail = _clamp(4.3 * difference + 1.2 * max(0, fine - tone))
@@ -215,6 +296,15 @@ def _build_density(width, height, tones, foreground, faces, eye_guides=()):
                 (0.65 * highlight + 0.35 * fine - broad - 0.055) / 0.19
             )
             contrast = _clamp(3.2 * abs(difference) + 0.9 * abs(fine - tone))
+            visible_dark = 0
+            if narrow > 0:
+                # Preserve differences between dark iris and actual lighter pixels.
+                visible_dark = eye_tone[index]
+                lid = eyelids[index] * _clamp((broad - tone + 0.02) / 0.22)
+                reflection = max(reflection, 0.88 * (inside - visible_dark))
+                eye = max(eye * (1 - 0.89 * narrow), 0.55 * lid, visible_dark)
+                eyes[index] = eye
+                feature *= 1 - 0.71 * narrow
             focus = _focus_weight(foreground[index]) if foreground is not None else 1
             if eye > 0:
                 # Follow nearby contrast at the original sampling resolution.
@@ -229,17 +319,20 @@ def _build_density(width, height, tones, foreground, faces, eye_guides=()):
                 hair_weight *= (1 - eye) * _clamp((0.48 - broad) / 0.33)
                 hair[index] = hair_weight
             ink[index] = _clamp(
-                shade + (0.19 + 0.10 * feature) * dark_detail - 0.28 * light_detail - 0.62 * reflection
+                (shade + (0.19 + 0.10 * feature) * dark_detail - 0.28 * light_detail - 0.62 * reflection)
+                * (1 - 0.56 * max(0, narrow - inside))
+                + 0.28 * visible_dark
             )
             # Read the rounded float32 ink value back before computing the density.
             focus_scale = 0.055 + 0.945 * focus
             density[index] = (
-                (0.009 + 0.65 * ink[index] ** 1.66 + 0.22 * contrast + eye * (0.10 + 0.86 * contrast))
+                (0.009 + 0.65 * ink[index] ** 1.66 + 0.22 * contrast + eye * (0.10 + 0.86 * contrast)
+                 + 0.68 * visible_dark)
                 * (focus_scale * focus_scale)
                 * (1 + feature * (0.6 + 2.0 * contrast) + 2.8 * eye)
                 * (1 - 0.76 * hair_weight * (1 - 0.56 * contrast))
             )
-    return density, ink, features, eyes, hair
+    return density, ink, features, eyes, hair, narrow_eyes
 
 
 def _select_sites(width, height, density, features, count, eyes=None):
@@ -320,7 +413,7 @@ def _relax_sites(sites, width, height, density, nearest_sites, eyes=None):
 def sample_pixels(width, height, rgba, foreground, anchors, faces, nearest_sites, eye_guides=()):
     """Return the studio's artwork record, retaining the positions of saved memories."""
     tones = _pixel_tones(width, height, rgba)
-    density, ink, features, eyes, hair = _build_density(width, height, tones, foreground, faces, eye_guides)
+    density, ink, features, eyes, hair, narrow_eyes = _build_density(width, height, tones, foreground, faces, eye_guides)
     fraction = 1
     if foreground is not None:
         # Keep the original left-to-right accumulation order.
@@ -342,6 +435,8 @@ def sample_pixels(width, height, rgba, foreground, anchors, faces, nearest_sites
         if eyes is not None and eyes[index] > 0:
             point["e"] = eyes[index]
             point["r"] = 1 / sqrt(1 + 1.55 * eyes[index])
+        if narrow_eyes is not None and narrow_eyes[index] > 0:
+            point["r"] = max(0.45, point.get("r", 1) * (1 - 0.32 * narrow_eyes[index]))
         if hair is not None and hair[index] > 0:
             point["h"] = hair[index]
         return point

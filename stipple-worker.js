@@ -7,7 +7,7 @@ let sampler;
 function getSampler() {
   if (!sampler) {
     const runtime = new URL('./vendor/pyodide/', import.meta.url);
-    const source = new URL('./stipple_core.py?v=eye-refinement', import.meta.url);
+    const source = new URL('./stipple_core.py?v=eyelid-contour', import.meta.url);
     sampler = Promise.all([
       loadPyodide({ indexURL: runtime.href }),
       fetch(source).then(response => {
