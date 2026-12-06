@@ -6,11 +6,6 @@
   <meta name="description" content="See your photographs, their dot portraits, and the memories they hold.">
   <title>Studio · The Warmth We Keep</title>
   <link rel="stylesheet" href="./style.css?v=auto-focus">
-  <script type="module">
-    import('./studio.js?v=eye-refinement-2').catch(() => {
-      document.getElementById('status').textContent = 'The photo studio could not load. Check your connection and reload this page.';
-    });
-  </script>
 </head>
 <body class="studio-page">
   <header class="site-header shell">
@@ -19,6 +14,7 @@
   <main class="shell studio">
     <h1>The Warmth We Keep</h1>
     <p id="status" class="status" role="status"></p>
+    <noscript><p class="status">Enable JavaScript to create a portrait.</p></noscript>
     <div id="photo-retry" class="photo-retry action-row" hidden>
       <button type="button" id="retry-focus" class="button-primary">Retry subject focus</button>
       <button type="button" id="retry-full">Use the whole photo</button>
@@ -29,7 +25,7 @@
         <h2 id="library-title">Your photographs</h2>
         <label id="choose-photo" class="button button-primary photo-picker">
           Add a photo
-          <input type="file" id="main-photo" accept="image/*">
+          <input type="file" id="main-photo" accept="image/*" disabled>
         </label>
         <figure id="original-preview" class="original-preview" hidden>
           <figcaption>Original photograph</figcaption>
@@ -121,5 +117,33 @@
       </div>
     </dialog>
   </main>
+  <script>
+    (() => {
+      const status = document.getElementById('status');
+      function showStudioLink(message, title, href) {
+        const link = document.createElement('a');
+        link.href = href;
+        link.textContent = title;
+        status.replaceChildren(message + ' ', link);
+      }
+
+      if (location.protocol === 'file:') {
+        const online = 'https://wanyanshanmei-dotcom.github.io/light-the-warmth/studio.html';
+        showStudioLink('The studio is served from its website.', 'Open the online studio', online);
+        location.replace(online);
+        return;
+      }
+
+      const loadingMessage = 'Loading the photo studio…';
+      status.textContent = loadingMessage;
+      import('./studio.js?v=public-studio').then(() => {
+        document.getElementById('main-photo').disabled = false;
+        if (status.textContent === loadingMessage) status.textContent = '';
+      }).catch(error => {
+        console.error('Could not start the photo studio', error);
+        showStudioLink('The studio could not start.', 'Reload the studio', location.href);
+      });
+    })();
+  </script>
 </body>
 </html>
