@@ -1,6 +1,6 @@
 # The Warmth We Keep
 
-An interactive dot portrait and memory studio by Shanmei Wanyan. Choose a photograph to see the original, its dot portrait, and its memories together. Photographs and memories stay in the browser. The studio can download a collection backup or import a previous backup. Each new memory lights the next dot from left to right, with dots at exactly the same horizontal coordinate ordered from top to bottom. A newly lit dot sparkles briefly. Selecting a lit dot reveals its memory card with a soft glow.
+An interactive dot portrait and memory studio by Shanmei Wanyan. Choose a photograph to see the original, its dot portrait, and its memories together. Photographs and memories stay in the browser. The studio can download a collection backup or import a previous backup. Each new memory lights the next dot from left to right, with dots at exactly the same horizontal coordinate ordered from top to bottom. The portrait sits between narrow paper margins. A newly lit dot sparkles briefly, including at the edge of the portrait. Selecting a lit dot reveals its memory card with a soft glow.
 
 [Artist’s example](https://wanyanshanmei-dotcom.github.io/light-the-warmth/#example) · [Try it for yourself](https://wanyanshanmei-dotcom.github.io/light-the-warmth/studio.html)
 

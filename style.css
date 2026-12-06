@@ -121,12 +121,16 @@ details p { margin-top: .75rem; }
   margin-inline: auto;
   aspect-ratio: var(--image-ratio, 1.81);
   position: relative;
+  overflow: visible;
   touch-action: pan-y;
 }
 .stage[data-zoomed="true"] { touch-action: none; cursor: grab; }
 .stage[data-dragging="true"] { cursor: grabbing; }
-.image-layer { position: absolute; inset: 0; transform-origin: center; }
-.markers { position: absolute; inset: 0; pointer-events: none; }
+.portrait-viewport { position: absolute; inset: 0; overflow: hidden; }
+.image-layer { position: absolute; inset: 0; transform-origin: center; background: #0d0f0c; }
+.image-layer[data-style="ink"] { background: #f4ecdf; }
+.image-layer canvas { width: calc(100% - 2 * var(--paper-edge)); margin-inline: auto; }
+.markers { position: absolute; inset: 0 var(--paper-edge); pointer-events: none; }
 button.memory-dot {
   position: absolute;
   z-index: 1;
@@ -142,19 +146,26 @@ button.memory-dot {
 }
 button.memory-dot:hover, button.memory-dot[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #f5d6a2a8; }
 button.memory-dot:focus-visible { box-shadow: inset 0 0 0 1px var(--gold); outline-offset: 1px; }
-button.memory-dot.is-flashing { z-index: 2; }
-.memory-dot.is-flashing::before, .memory-dot.is-flashing::after {
+.memory-spark {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  pointer-events: none;
+}
+.memory-spark.is-flashing::before, .memory-spark.is-flashing::after {
   position: absolute;
   content: '';
   pointer-events: none;
   animation: memory-spark .75s ease-out both;
 }
-.memory-dot.is-flashing::before {
+.memory-spark.is-flashing::before {
   inset: -6px;
   border-radius: 50%;
   background: radial-gradient(circle, #fff6d6f0 0%, #edb96cbd 20%, #d7893c55 43%, transparent 68%);
 }
-.memory-dot.is-flashing::after {
+.memory-spark.is-flashing::after {
   inset: 8px;
   background: #fff6d6;
   clip-path: polygon(50% 0, 59% 41%, 100% 50%, 59% 59%, 50% 100%, 41% 59%, 0 50%, 41% 41%);
@@ -241,7 +252,7 @@ button.photo-option[aria-pressed="true"] { border-color: var(--gold); background
   24% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .memory-dot.is-flashing::before, .memory-dot.is-flashing::after {
+  .memory-spark.is-flashing::before, .memory-spark.is-flashing::after {
     animation-name: memory-card-glow;
   }
 }

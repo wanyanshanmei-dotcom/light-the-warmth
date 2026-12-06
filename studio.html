@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="See your photographs, their dot portraits, and the memories they hold.">
   <title>Studio · The Warmth We Keep</title>
-  <link rel="stylesheet" href="./style.css?v=memory-spark">
+  <link rel="stylesheet" href="./style.css?v=paper-edge">
 </head>
 <body class="studio-page">
   <header class="site-header shell">
@@ -42,10 +42,13 @@
         </div>
         <div id="portrait-view" hidden>
           <div id="stage" class="artwork stage" role="group" aria-label="Stippled portrait" aria-busy="true">
-            <div id="image-layer" class="image-layer">
-              <canvas id="picture" role="img" aria-label="Photograph rendered as a field of dots"></canvas>
-              <div id="markers" class="markers"></div>
+            <div class="portrait-viewport">
+              <div id="image-layer" class="image-layer">
+                <canvas id="picture" role="img" aria-label="Photograph rendered as a field of dots"></canvas>
+                <div id="markers" class="markers"></div>
+              </div>
             </div>
+            <span id="memory-spark" class="memory-spark" aria-hidden="true"></span>
           </div>
           <div class="stage-tools">
             <div class="zoom-controls" role="group" aria-label="Portrait zoom">
@@ -121,7 +124,7 @@
 
       const loadingMessage = 'Loading the photo studio…';
       status.textContent = loadingMessage;
-      import('./studio.js?v=memory-spark').then(() => {
+      import('./studio.js?v=paper-edge').then(() => {
         document.getElementById('main-photo').disabled = false;
         if (status.textContent === loadingMessage) status.textContent = '';
       }).catch(error => {

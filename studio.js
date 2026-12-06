@@ -6,11 +6,14 @@ const get = id => document.getElementById(id);
 const stage = get('stage');
 const layer = get('image-layer');
 const canvas = get('picture');
+const spark = get('memory-spark');
 const form = get('memory-form');
 const noteInput = get('memory-text');
 const photoInput = get('memory-file');
 const mainPhoto = get('main-photo');
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
+const PAPER_EDGE = 0.025;
+stage.style.setProperty('--paper-edge', `${PAPER_EDGE * 100}%`);
 
 let personal = null;
 let journals = [];
@@ -29,6 +32,7 @@ let gesture = null;
 let draftRequest = 0;
 let artworkOnCanvas = null;
 let retryPhoto = null;
+let sparklingMarker = null;
 
 const editedMemory = () => personal?.memories.find(memory => memory.point === editingPoint);
 const message = (text = '') => { get('status').textContent = text; };
@@ -95,6 +99,7 @@ function applyView() {
   get('zoom-in').disabled = zoom >= 5;
   get('zoom-out').disabled = zoom <= 1;
   get('zoom-reset').disabled = zoom <= 1;
+  positionSpark();
 }
 
 function changeZoom(next, x = 0, y = 0) {
@@ -121,11 +126,39 @@ function flash(element) {
   element.classList.add('is-flashing');
 }
 
-for (const list of [get('markers'), get('memory-items')]) {
-  list.addEventListener('animationend', ({ target, pseudoElement }) => {
-    if (pseudoElement === '::after') target.classList.remove('is-flashing');
-  });
+function markerCenter(marker) {
+  const dot = marker.getBoundingClientRect();
+  const portrait = stage.getBoundingClientRect();
+  return {
+    x: dot.left + dot.width / 2 - portrait.left - stage.clientLeft,
+    y: dot.top + dot.height / 2 - portrait.top - stage.clientTop,
+  };
 }
+
+function stopSpark() {
+  spark.classList.remove('is-flashing');
+  sparklingMarker = null;
+}
+
+function positionSpark() {
+  if (!sparklingMarker) return;
+  if (!sparklingMarker.isConnected) {
+    stopSpark();
+    return;
+  }
+  const { x, y } = markerCenter(sparklingMarker);
+  spark.style.left = `${x}px`;
+  spark.style.top = `${y}px`;
+  spark.style.visibility = x < -1 || x > stage.clientWidth + 1 || y < -1 || y > stage.clientHeight + 1
+    ? 'hidden' : 'visible';
+}
+
+spark.addEventListener('animationend', ({ pseudoElement }) => {
+  if (pseudoElement === '::after') stopSpark();
+});
+get('memory-items').addEventListener('animationend', ({ target, pseudoElement }) => {
+  if (pseudoElement === '::after') target.classList.remove('is-flashing');
+});
 
 function openMemory(point) {
   if (busy) return;
@@ -152,9 +185,11 @@ function renderPortrait() {
   get('focus-reminder').hidden = !personal || personal.points[0].f !== undefined || !form.hidden;
   const markers = get('markers');
   markers.replaceChildren();
+  stopSpark();
   if (!personal) return;
 
-  stage.style.setProperty('--image-ratio', String(personal.width / personal.height));
+  stage.style.setProperty('--image-ratio', String(personal.width / personal.height / (1 - 2 * PAPER_EDGE)));
+  layer.dataset.style = personal.style ?? '';
   if (personal !== artworkOnCanvas) {
     drawArtwork(canvas, personal);
     artworkOnCanvas = personal;
@@ -342,16 +377,16 @@ function showNewLight(point) {
   const marker = get('markers').querySelector(`[data-point="${point}"]`);
   if (!marker) return;
   if (zoom > 1) {
-    const { x, y } = personal.points[point];
-    const horizontal = (x - 0.5) * stage.clientWidth * zoom;
-    const vertical = (y - 0.5) * stage.clientHeight * zoom;
-    if (Math.abs(horizontal + offset.x) > stage.clientWidth / 2 - 8) offset.x = -horizontal;
-    if (Math.abs(vertical + offset.y) > stage.clientHeight / 2 - 8) offset.y = -vertical;
+    const { x, y } = markerCenter(marker);
+    if (x < 8 || x > stage.clientWidth - 8) offset.x += stage.clientWidth / 2 - x;
+    if (y < 8 || y > stage.clientHeight - 8) offset.y += stage.clientHeight / 2 - y;
     applyView();
   }
   marker.focus({ preventScroll: true });
-  marker.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  flash(marker);
+  sparklingMarker = marker;
+  positionSpark();
+  spark.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  flash(spark);
 }
 
 async function persistMemory(memories, success, focusId, newPoint = null) {
