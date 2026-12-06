@@ -1,4 +1,4 @@
-import { getPhotoFocus, getPortraitCrop, SubjectFocusError } from './foreground.js?v=portrait-framing';
+import { getPhotoFocus, getPortraitCrop, SubjectFocusError } from './foreground.js?v=automatic-framing';
 
 const MAX_IMAGE_SIDE = 960;
 const requests = new Map();

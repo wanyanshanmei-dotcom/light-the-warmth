@@ -73,7 +73,7 @@ function setBusy(value) {
   busy = value;
   stage.setAttribute('aria-busy', String(value));
   for (const id of ['add-memory', 'save-memory', 'cancel-memory', 'delete-memory',
-    'refresh-photo', 'export-backup', 'import-backup', 'focus-subject', 'portrait-crop', 'main-photo', 'backup-file',
+    'refresh-photo', 'export-backup', 'import-backup', 'focus-subject', 'main-photo', 'backup-file',
     'retry-focus', 'retry-full', 'apply-focus']) {
     get(id).disabled = value;
   }
@@ -396,7 +396,6 @@ get('remove-photo').addEventListener('click', () => {
 async function prepareArtwork(file, previous = null) {
   if (!file || busy || !canLeaveDraft()) return;
   const focusSubject = get('focus-subject').checked;
-  const autoCrop = !previous && get('portrait-crop').checked;
   retryPhoto = null;
   get('photo-retry').hidden = true;
   let photo;
@@ -405,10 +404,10 @@ async function prepareArtwork(file, previous = null) {
   try {
     photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
-    const { samplePhoto } = await import('./stipple.js?v=portrait-framing').catch(error => {
+    const { samplePhoto } = await import('./stipple.js?v=automatic-framing').catch(error => {
       throw new Error('Photo processing could not load. Check your connection and reload this page.', { cause: error });
     });
-    const sampled = await samplePhoto(photo, { focusSubject, anchors, autoCrop, crop: previous?.crop });
+    const sampled = await samplePhoto(photo, { focusSubject, anchors, autoCrop: !previous, crop: previous?.crop });
     const firstAnchor = sampled.points.length - anchors.length;
     const memories = previous?.memories.map((memory, index) => ({ ...memory, point: firstAnchor + index })) ?? [];
     const title = file.name?.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Untitled photograph';

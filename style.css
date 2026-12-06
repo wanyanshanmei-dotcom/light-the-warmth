@@ -241,5 +241,3 @@ button.photo-option[aria-pressed="true"] { border-color: var(--gold); background
   .site-header { min-height: 64px; }
   .hero h1 { font-size: clamp(3.85rem, 17vw, 4.75rem); }
 }
-
-.portrait-crop { margin-top: .85rem; }
