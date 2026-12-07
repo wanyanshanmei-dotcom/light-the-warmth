@@ -59,7 +59,7 @@ h1, h2 { font-family: var(--serif); font-weight: 400; }
   padding-block: clamp(54px, 10vh, 114px) clamp(50px, 8.8vh, 98px);
 }
 .hero-copy { grid-area: copy; align-self: end; }
-.cover { grid-area: cover; }
+.cover { grid-area: cover; width: min(100%, 72vh, 760px); justify-self: center; }
 .hero-action { grid-area: action; align-self: start; }
 .hero h1 {
   font-size: clamp(4.15rem, 6.1vw, 6.55rem);
@@ -75,7 +75,7 @@ h1, h2 { font-family: var(--serif); font-weight: 400; }
 }
 .cover-art {
   position: relative;
-  aspect-ratio: 1284 / 710;
+  aspect-ratio: 1;
   box-shadow: 0 28px 75px #08080669;
 }
 canvas { display: block; width: 100%; height: 100%; }
@@ -283,6 +283,7 @@ button.photo-option[aria-pressed="true"] { border-color: var(--gold); background
   .shell { width: min(100% - 44px, 720px); }
   .hero { grid-template: "copy" "cover" "action" / minmax(0, 1fr); padding-block: 3.3rem; }
   .hero-copy p { max-width: 37ch; }
+  .cover { width: min(100%, 580px); }
 }
 @media (max-width: 960px) {
   .photo-workspace { grid-template-columns: minmax(9rem, .45fr) minmax(0, 1fr); }

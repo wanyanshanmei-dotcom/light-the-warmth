@@ -8,7 +8,7 @@ try {
     canvas,
     slider: document.querySelector('#lighting-position'),
     output: document.querySelector('#lighting-count'),
-    source: new URL('./assets/family-dog-points.json?v=visitor-method', import.meta.url),
+    source: new URL('./assets/family-dog-points.json?v=front-dog', import.meta.url),
   });
   document.querySelector('#cover-poster').hidden = true;
   canvas.hidden = false;

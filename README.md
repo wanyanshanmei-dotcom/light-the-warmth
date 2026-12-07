@@ -8,7 +8,7 @@ An interactive dot portrait and memory studio by Shanmei Wanyan. Choose a photog
 
 I made this portrait of my family dog with the same browser studio you can use for your own photos. This page loads the saved dot layout so you can start lighting it right away. Your own photos stay on your device.
 
-The saved layout has 7,850 visible dots and starts with 2,355 lights. The studio followed the same four weighted Voronoi passes used for visitor photographs. d3-delaunay supplies the nearest-dot queries and the Python sampler runs through Pyodide.
+The saved layout has 6,833 visible dots and starts with 2,355 lights. The studio followed the same four weighted Voronoi passes used for visitor photographs. d3-delaunay supplies the nearest-dot queries and the Python sampler runs through Pyodide.
 
 ## How a photograph becomes a dot portrait
 
