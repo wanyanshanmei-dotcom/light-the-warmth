@@ -6,7 +6,7 @@
   <meta name="description" content="Turn photos into dot portraits. Add a memory to light a dot.">
   <title>The Warmth We Keep · Shanmei Wanyan</title>
   <link rel="stylesheet" href="./style.css?v=landing-clean">
-  <script type="module" src="./portfolio.js?v=exact-x"></script>
+  <script type="module" src="./portfolio.js?v=visitor-method"></script>
 </head>
 <body class="portfolio-page">
   <main class="shell">
@@ -17,11 +17,11 @@
       </div>
       <figure class="cover" id="example">
         <div class="artwork cover-art">
-          <img id="cover-poster" src="./dog-preview.webp?v=exact-x" alt="A stippled portrait of the artist’s family dog, lit on the left." width="1600" height="883">
+          <img id="cover-poster" src="./dog-preview.webp?v=visitor-method" alt="A stippled portrait of the artist’s family dog, lit on the left." width="1600" height="885">
           <canvas id="cover-canvas" role="img" aria-label="A stippled portrait of the artist’s family dog, lighting up from left to right." hidden></canvas>
         </div>
         <div id="lighting-controls" class="lighting-controls" hidden>
-          <input type="range" id="lighting-position" min="0" max="3600" step="1" value="1080" aria-label="Light the photograph from left to right">
+          <input type="range" id="lighting-position" min="0" max="7850" step="1" value="2355" aria-label="Light the photograph from left to right">
           <output id="lighting-count" for="lighting-position" aria-live="off"></output>
         </div>
       </figure>

@@ -4,6 +4,12 @@ An interactive dot portrait and memory studio by Shanmei Wanyan. Choose a photog
 
 [Artist’s example](https://wanyanshanmei-dotcom.github.io/light-the-warmth/#example) · [Try it for yourself](https://wanyanshanmei-dotcom.github.io/light-the-warmth/studio.html)
 
+## The artist’s example
+
+I made this portrait of my family dog with the same browser studio you can use for your own photos. This page loads the saved dot layout so you can start lighting it right away. Your own photos stay on your device.
+
+The saved layout has 7,850 visible dots and starts with 2,355 lights. The studio followed the same four weighted Voronoi passes used for visitor photographs. d3-delaunay supplies the nearest-dot queries and the Python sampler runs through Pyodide.
+
 ## How a photograph becomes a dot portrait
 
 1. YOLOX Nano finds people and animals in the photograph. PPHumanSeg builds the mask for human-only portraits. U²-Netp handles pets, mixed scenes, and photos with an unfamiliar subject.
@@ -12,7 +18,7 @@ An interactive dot portrait and memory studio by Shanmei Wanyan. Choose a photog
 
 MediaPipe's eye corners and lid landmarks guide two short curves for small or narrow human eyes. Where the photo has enough contrast inside the eyelids, the sampler uses the local light and dark levels to preserve details such as the iris and lighter gaps. The adjustments to density, tone and dot size taper with distance from the lids in the same image-wide field. The sampler uses its existing point budget and four Voronoi passes. [Feature-guided Image Stippling](https://doi.org/10.1111/j.1467-8659.2008.01259.x) · [Interpolation of Point Distributions for Digital Stippling](https://arxiv.org/abs/2307.00938)
 
-[Foreground model and runtime credits](models/ATTRIBUTION.md) · [VoroPlex attribution](assets/VoroPlex-LICENSE.txt)
+[Foreground model and runtime credits](models/ATTRIBUTION.md) · [VoroPlex attribution for an earlier exhibit study](assets/VoroPlex-LICENSE.txt)
 
 ## Local preview
 
