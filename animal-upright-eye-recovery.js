@@ -1,8 +1,4 @@
-import { poseAnimal, visibleAnimalEyes } from './animal-landmarks.js';
-
-function eyeDistance(pixels, first, second) {
-  return Math.hypot((first.x - second.x) * pixels.width, (first.y - second.y) * pixels.height);
-}
+import { meanEye, pixelDistance, poseAnimal, visibleAnimalEyes } from './animal-landmarks.js?v=simpler-20261208';
 
 function mirrorHorizontally({ data, width, height }) {
   const mirrored = new Uint8ClampedArray(data.length);
@@ -62,8 +58,8 @@ export async function recoverUprightEyes(pixels, mask, model, bounds) {
   const tolerance = first.length === 2 ? 15 : 12;
   const noseTolerance = first.length === 2 ? 22 : 15;
   if (first.length !== second.length
-    || eyeDistance(pixels, original[2], mirrored[2]) > noseTolerance
-    || first.some((eye, index) => eyeDistance(pixels, eye, second[index]) > tolerance)) return [];
+    || pixelDistance(pixels, original[2], mirrored[2]) > noseTolerance
+    || first.some((eye, index) => pixelDistance(pixels, eye, second[index]) > tolerance)) return [];
 
-  return first.map((eye, index) => ({ x: (eye.x + second[index].x) / 2, y: (eye.y + second[index].y) / 2 }));
+  return first.map((eye, index) => meanEye(eye, second[index]));
 }

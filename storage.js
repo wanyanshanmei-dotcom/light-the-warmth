@@ -387,6 +387,13 @@ async function restorePhoto(entry) {
   return photo;
 }
 
+async function convertArtworkPhotos(artwork, convert) {
+  artwork.photo = await convert(artwork.photo);
+  for (const memory of artwork.memories) {
+    if (memory.photo !== null) memory.photo = await convert(memory.photo);
+  }
+}
+
 export async function makeBackup() {
   const artworks = await useStores([STORE], 'readonly', (transaction) => transaction.objectStore(STORE).getAll());
   const header = `{"kind":"${BACKUP_KIND}","version":2,"artworks":[`;
@@ -394,10 +401,7 @@ export async function makeBackup() {
   let size = header.length + 2;
   for (const [index, artwork] of artworks.entries()) {
     const data = { ...normalizeArtwork(artwork, blobSize), ...normalizeEntry(artwork) };
-    data.photo = await encodePhoto(data.photo);
-    for (const memory of data.memories) {
-      if (memory.photo !== null) memory.photo = await encodePhoto(memory.photo);
-    }
+    await convertArtworkPhotos(data, encodePhoto);
     const part = new Blob([index ? ',' : '', JSON.stringify(data)]);
     size += part.size;
     if (size > MAX_BACKUP_BYTES) throw new Error('The journal is too large to back up.');
@@ -438,12 +442,7 @@ async function readBackup(file) {
     }
     return data;
   });
-  for (const artwork of artworks) {
-    artwork.photo = await restorePhoto(artwork.photo);
-    for (const memory of artwork.memories) {
-      if (memory.photo !== null) memory.photo = await restorePhoto(memory.photo);
-    }
-  }
+  for (const artwork of artworks) await convertArtworkPhotos(artwork, restorePhoto);
   return artworks;
 }
 

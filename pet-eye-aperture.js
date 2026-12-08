@@ -1,3 +1,5 @@
+import { pixelLuminance } from './animal-landmarks.js?v=simpler-20261208';
+
 /**
  * Detect two narrow dark lid creases near a pet's predicted eye landmarks.
  * An open eye can be small or dark. Only a clearly resolved pair of creases
@@ -16,10 +18,7 @@ function sampleLuma(pixels, x, y) {
   const top = Math.floor(y);
   const right = Math.min(width - 1, left + 1);
   const bottom = Math.min(height - 1, top + 1);
-  const sample = (column, row) => {
-    const index = (row * width + column) * 4;
-    return 0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2];
-  };
+  const sample = (column, row) => pixelLuminance(data, (row * width + column) * 4);
   const upper = sample(left, top) * (1 - (x - left)) + sample(right, top) * (x - left);
   const lower = sample(left, bottom) * (1 - (x - left)) + sample(right, bottom) * (x - left);
   return upper * (1 - (y - top)) + lower * (y - top);

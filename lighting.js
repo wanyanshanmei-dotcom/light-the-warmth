@@ -1,4 +1,4 @@
-import { createArtworkPreview, loadExample } from './artwork.js?v=diary';
+import { createArtworkPreview, loadExample } from './artwork.js?v=simpler-20261208';
 
 export function orderLightingPoints(artwork) {
   const { points } = artwork;
@@ -12,6 +12,7 @@ export async function mountLightingPreview({ canvas, slider, output, source }) {
   const ordered = orderLightingPoints(artwork).map(index => artwork.points[index]);
   const paint = createArtworkPreview(canvas, artwork);
   const numberFormat = new Intl.NumberFormat('en-US');
+  const step = Math.max(1, Math.round(ordered.length / 100));
   let frame = null;
 
   slider.min = '0';
@@ -26,13 +27,14 @@ export async function mountLightingPreview({ canvas, slider, output, source }) {
     slider.setAttribute('aria-valuetext', description);
   }
 
+  function paintCurrent() {
+    frame = null;
+    paint(ordered.slice(0, slider.valueAsNumber));
+  }
+
   function changeLighting() {
     updateCount();
-    if (frame !== null) return;
-    frame = requestAnimationFrame(() => {
-      frame = null;
-      paint(ordered.slice(0, slider.valueAsNumber));
-    });
+    if (frame === null) frame = requestAnimationFrame(paintCurrent);
   }
 
   slider.addEventListener('input', changeLighting);
@@ -41,11 +43,10 @@ export async function mountLightingPreview({ canvas, slider, output, source }) {
     if (!direction) return;
 
     event.preventDefault();
-    const step = Math.max(1, Math.round(ordered.length / 100));
     slider.value = String(slider.valueAsNumber + direction * step);
     changeLighting();
   });
 
-  paint(ordered.slice(0, slider.valueAsNumber));
+  paintCurrent();
   updateCount();
 }

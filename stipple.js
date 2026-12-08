@@ -1,4 +1,4 @@
-import { getPhotoFocus, getPortraitCrop, SubjectFocusError } from './foreground.js?v=original-composition';
+import { getPhotoFocus, getPortraitCrop, SubjectFocusError } from './foreground.js?v=simpler-20261208';
 
 const MAX_IMAGE_SIDE = 960;
 const requests = new Map();
@@ -7,7 +7,7 @@ let nextRequest = 0;
 
 function getSampler() {
   if (sampler) return sampler;
-  const worker = new Worker(new URL('./stipple-worker.js?v=photo-progress', import.meta.url), { type: 'module' });
+  const worker = new Worker(new URL('./stipple-worker.js?v=simpler-20261208', import.meta.url), { type: 'module' });
   worker.addEventListener('message', ({ data: { id, artwork, error, pass } }) => {
     const request = requests.get(id);
     if (!request) return;
@@ -115,23 +115,17 @@ export async function samplePhoto(blob, { focusSubject = false, onProgress, ...o
   const photo = await readPhotoPixels(blob, { ...framing, onProgress });
   const { pixels, anchors } = photo;
   const cropInfo = photo.crop ? { crop: photo.crop, frame: photo.frame } : {};
-  const render = async (mask, faces, animalEyes) => {
-    onProgress?.('sampling');
-    const onPass = onProgress ? pass => onProgress('pass', pass) : null;
-    return { ...await samplePixels(pixels, mask, anchors, faces, animalEyes, onPass), ...cropInfo };
-  };
 
   onProgress?.('analyzing');
-  let signals;
-  try {
-    signals = await getPhotoFocus(pixels, { refineMask: focusSubject });
-  } catch (error) {
+  const { mask, faces, animalEyes } = await getPhotoFocus(pixels, { refineMask: focusSubject }).catch(error => {
     if (focusSubject || !(error instanceof SubjectFocusError)) throw error;
-    return render(null);
-  }
-  const { mask, faces, animalEyes } = signals;
+    return { mask: null, faces: [], animalEyes: [] };
+  });
   if (focusSubject && !mask && !faces.length) {
     throw new SubjectFocusError('Subject focus could not separate the subject from the background. Try another photo or turn off Focus on the subject.');
   }
-  return render(focusSubject ? mask : null, faces, animalEyes);
+  onProgress?.('sampling');
+  const onPass = onProgress ? pass => onProgress('pass', pass) : null;
+  const artwork = await samplePixels(pixels, focusSubject ? mask : null, anchors, faces, animalEyes, onPass);
+  return { ...artwork, ...cropInfo };
 }

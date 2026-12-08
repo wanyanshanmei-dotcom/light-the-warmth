@@ -5,23 +5,22 @@ const { Delaunay } = globalThis.d3;
 let sampler;
 
 function getSampler() {
-  if (!sampler) {
-    const runtime = new URL('./vendor/pyodide/', import.meta.url);
-    const source = new URL('./stipple_core.py?v=eyelid-contour', import.meta.url);
-    sampler = Promise.all([
-      loadPyodide({ indexURL: runtime.href }),
-      fetch(source).then(response => {
-        if (!response.ok) throw new Error('The Python sampler could not be loaded.');
-        return response.text();
-      }),
-    ]).then(([python, code]) => {
-      python.runPython(code, { filename: 'stipple_core.py' });
-      return { python, sample: python.globals.get('sample_pixels') };
-    }).catch(error => {
-      sampler = undefined;
-      throw error;
-    });
-  }
+  if (sampler) return sampler;
+  const runtime = new URL('./vendor/pyodide/', import.meta.url);
+  const source = new URL('./stipple_core.py?v=simpler-20261208', import.meta.url);
+  sampler = Promise.all([
+    loadPyodide({ indexURL: runtime.href }),
+    fetch(source).then(response => {
+      if (!response.ok) throw new Error('The Python sampler could not be loaded.');
+      return response.text();
+    }),
+  ]).then(([python, code]) => {
+    python.runPython(code, { filename: 'stipple_core.py' });
+    return { python, sample: python.globals.get('sample_pixels') };
+  }).catch(error => {
+    sampler = undefined;
+    throw error;
+  });
   return sampler;
 }
 
@@ -51,10 +50,11 @@ function createNearestSites(onPass) {
     const columns = Math.max(0, Math.ceil((width - offset) / stride));
     const rows = Math.max(0, Math.ceil((height - offset) / stride));
     const result = new Uint32Array(columns * rows);
+    const resetAtRowStart = pass % 2 === 1;
     let nearest = 0;
     let index = 0;
     for (let y = offset; y < height; y += stride) {
-      if (pass % 2) nearest = 0;
+      if (resetAtRowStart) nearest = 0;
       for (let x = offset; x < width; x += stride) {
         nearest = diagram.find(x + 0.5, y + 0.5, nearest);
         result[index++] = nearest;

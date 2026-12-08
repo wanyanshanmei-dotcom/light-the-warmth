@@ -2,6 +2,18 @@ const SIDE = 256;
 const mean = [123.675, 116.28, 103.53];
 const std = [58.395, 57.12, 57.375];
 
+export function pixelDistance({ width, height }, first, second) {
+  return Math.hypot((first.x - second.x) * width, (first.y - second.y) * height);
+}
+
+export function pixelLuminance(data, index) {
+  return 0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2];
+}
+
+export function meanEye(first, second) {
+  return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+}
+
 export function maskBounds(mask, width, height) {
   if (!mask) return null;
   let left = width, top = height, right = -1, bottom = -1;

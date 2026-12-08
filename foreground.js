@@ -1,6 +1,6 @@
 import { detectFaceLandmarks } from './face-landmarks.js';
 import { detectSubjects } from './subject-detector.js';
-import { maskBounds, poseAnimal, visibleAnimalEyes } from './animal-landmarks.js';
+import { maskBounds, poseAnimal, visibleAnimalEyes } from './animal-landmarks.js?v=simpler-20261208';
 import { refineHumanFaces } from './human-eye-refinement.js?v=eye-refinement-2';
 
 // Photography stays inside the worker. Models are served alongside the studio.
@@ -183,16 +183,16 @@ async function findAnimalEyes(pixels, mask) {
     const eyes = visibleAnimalEyes(pixels, mask, landmarks);
     if (eyes.length === 2) return { eyes, mask };
     if (eyes.length === 1) {
-      const retry = await import('./animal-shadow-eye.js').then(({ recoverShadowedEye }) =>
+      const retry = await import('./animal-shadow-eye.js?v=simpler-20261208').then(({ recoverShadowedEye }) =>
         recoverShadowedEye(pixels, mask, bounds, landmarks, eyes, model,
           adjusted => inferModel(adjusted, saliency))).catch(() => null);
       return retry ?? { eyes, mask };
     }
-    const { recoverAnimalEyes } = await import('./animal-eye-recovery.js');
+    const { recoverAnimalEyes } = await import('./animal-eye-recovery.js?v=simpler-20261208');
     const recovered = await recoverAnimalEyes(pixels, mask, model, bounds);
     if (recovered.length) return { eyes: recovered, mask };
 
-    const { recoverUprightEyes } = await import('./animal-upright-eye-recovery.js');
+    const { recoverUprightEyes } = await import('./animal-upright-eye-recovery.js?v=simpler-20261208');
     const upright = await recoverUprightEyes(pixels, mask, model, bounds);
     if (upright.length || !isLocalPreview) return { eyes: upright, mask };
 
@@ -239,7 +239,7 @@ async function inferPhotoFocus(pixels, includeFaces, includeAnimalEyes, refineMa
   if (!mask || !pet?.mammal) return { mask, faces, animalEyes: [] };
 
   const eyeResult = includeAnimalEyes ? await findAnimalEyes(pixels, mask) : { eyes: [], mask };
-  const closed = eyeResult.eyes.length === 2 && await import('./pet-eye-aperture.js').then(({ areBothPetEyesClosed }) =>
+  const closed = eyeResult.eyes.length === 2 && await import('./pet-eye-aperture.js?v=simpler-20261208').then(({ areBothPetEyesClosed }) =>
     areBothPetEyesClosed(pixels, eyeResult.eyes)).catch(() => false);
   const eyeMask = closed ? mask : eyeResult.mask;
   const foreground = refineMask ? await import('./pet-mask-recovery.js').then(({ improvePetMask }) =>

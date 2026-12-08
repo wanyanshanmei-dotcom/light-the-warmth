@@ -1,11 +1,7 @@
-import { poseAnimal, visibleAnimalEyes } from './animal-landmarks.js';
+import { pixelDistance, pixelLuminance, poseAnimal, visibleAnimalEyes } from './animal-landmarks.js?v=simpler-20261208';
 
 function maskConfidence(mask, { width, height }, { x, y }) {
   return mask[Math.floor(y * height) * width + Math.floor(x * width)];
-}
-
-function pointDistance({ width, height }, first, second) {
-  return Math.hypot((first.x - second.x) * width, (first.y - second.y) * height);
 }
 
 function meanLuminance({ data, width, height }, eye, radius) {
@@ -16,7 +12,7 @@ function meanLuminance({ data, width, height }, eye, radius) {
   for (let y = Math.max(0, cy - radius); y <= Math.min(height - 1, cy + radius); y++) {
     for (let x = Math.max(0, cx - radius); x <= Math.min(width - 1, cx + radius); x++) {
       const i = (y * width + x) * 4;
-      total += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      total += pixelLuminance(data, i);
       samples++;
     }
   }
@@ -60,7 +56,7 @@ export async function recoverShadowedEye(pixels, mask, bounds, landmarks, eyes, 
   const confidence = maskConfidence(mask, pixels, missed);
   if (confidence < 0.04 || confidence >= 0.6) return null;
 
-  const span = pointDistance(pixels, confirmed, missed);
+  const span = pixelDistance(pixels, confirmed, missed);
   if (span < 18) return null;
   const sampleRadius = Math.max(2, Math.round(span * 0.075));
   const shadow = meanLuminance(pixels, missed, sampleRadius);
@@ -76,7 +72,7 @@ export async function recoverShadowedEye(pixels, mask, bounds, landmarks, eyes, 
   const liftedEyes = visibleAnimalEyes(pixels, liftedMask, liftedLandmarks, strong);
   const tolerance = Math.max(6, Math.min(12, 0.08 * span));
   if (liftedEyes.length !== 2 || ![confirmed, missed].every(eye =>
-    liftedEyes.some(retry => pointDistance(pixels, eye, retry) <= tolerance))) return null;
+    liftedEyes.some(retry => pixelDistance(pixels, eye, retry) <= tolerance))) return null;
   return {
     eyes: [confirmed, { x: missed.x, y: missed.y }],
     mask: retainEyeArea(pixels, mask, liftedMask, missed, span),

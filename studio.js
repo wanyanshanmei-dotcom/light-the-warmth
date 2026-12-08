@@ -1,6 +1,6 @@
-import { drawArtwork, pointInPhoto } from './artwork.js?v=original-composition';
-import { orderLightingPoints } from './lighting.js?v=memory-spark';
-import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=original-composition';
+import { drawArtwork, pointInPhoto } from './artwork.js?v=simpler-20261208';
+import { orderLightingPoints } from './lighting.js?v=simpler-20261208';
+import { listArtworks, loadArtwork, makeBackup, restoreBackup, saveArtwork, validatePhoto } from './storage.js?v=simpler-20261208';
 
 const get = id => document.getElementById(id);
 const stage = get('stage');
@@ -24,8 +24,7 @@ let editingPoint = null;
 let draftPhoto = null;
 let draftUrl = null;
 let originalUrl = null;
-let photoUrls = [];
-let entryUrls = [];
+let listingUrls = [];
 let busy = false;
 let preparingPhoto = false;
 let zoom = 1;
@@ -103,7 +102,8 @@ function setPicture(element, photo, previousUrl) {
   return url;
 }
 
-function updateAttachment() {
+function setDraftPhoto(photo) {
+  draftPhoto = photo;
   draftUrl = setPicture(get('attachment-preview'), draftPhoto, draftUrl);
   get('attachment').hidden = !draftPhoto;
 }
@@ -114,8 +114,7 @@ function closeDraft() {
   editingPoint = null;
   form.reset();
   form.hidden = true;
-  draftPhoto = null;
-  updateAttachment();
+  setDraftPhoto(null);
   formError();
   get('save-memory').disabled = busy;
 }
@@ -130,7 +129,7 @@ function canLeaveDraft() {
 function setBusy(value) {
   busy = value;
   stage.setAttribute('aria-busy', String(value));
-  for (const id of ['add-memory', 'save-memory', 'cancel-memory', 'delete-memory',
+  for (const id of ['add-memory', 'cancel-memory', 'delete-memory',
     'refresh-photo', 'export-backup', 'import-backup', 'focus-subject', 'main-photo', 'backup-file',
     'retry-focus', 'retry-full', 'apply-focus']) {
     get(id).disabled = value;
@@ -272,10 +271,19 @@ function showOriginal() {
   image.alt = personal ? `Original photograph for ${personal.title}` : '';
 }
 
+function listingImage(photo, alt, className) {
+  const image = document.createElement('img');
+  if (className) image.className = className;
+  image.alt = alt;
+  image.loading = 'lazy';
+  image.src = URL.createObjectURL(photo);
+  listingUrls.push(image.src);
+  return image;
+}
+
 function renderMemoriesAndPhotos() {
-  for (const url of [...photoUrls, ...entryUrls]) URL.revokeObjectURL(url);
-  photoUrls = [];
-  entryUrls = [];
+  for (const url of listingUrls) URL.revokeObjectURL(url);
+  listingUrls = [];
   const list = get('journal-photos');
   list.replaceChildren();
   for (const photo of journals) {
@@ -286,36 +294,32 @@ function renderMemoriesAndPhotos() {
     button.title = photo.title;
     button.dataset.photo = photo.id;
     button.setAttribute('aria-pressed', String(personal?.id === photo.id));
-    const image = document.createElement('img');
-    image.alt = '';
-    image.loading = 'lazy';
-    image.src = URL.createObjectURL(photo.photo);
-    photoUrls.push(image.src);
     const label = document.createElement('span');
     const title = document.createElement('strong');
     title.textContent = photo.title;
     const count = document.createElement('small');
     count.textContent = memoryCount(photo.memoryCount);
     label.append(title, count);
-    button.append(image, label);
+    button.append(listingImage(photo.photo, ''), label);
     button.addEventListener('click', () => void selectPhoto(photo.id));
     item.append(button);
     list.append(item);
   }
 
+  const memories = personal?.memories ?? [];
   get('refresh-photo').hidden = !personal || !form.hidden;
   get('export-backup').hidden = !journals.length;
-  get('add-memory').hidden = !personal || personal.memories.length >= personal.points.length || !form.hidden;
+  get('add-memory').hidden = !personal || memories.length >= personal.points.length || !form.hidden;
   get('photo-count').hidden = !personal;
-  get('photo-count').textContent = memoryCount(personal?.memories.length ?? 0);
-  get('entries-empty').hidden = !!personal?.memories.length || !form.hidden;
+  get('photo-count').textContent = memoryCount(memories.length);
+  get('entries-empty').hidden = !!memories.length || !form.hidden;
   get('entries-empty').textContent = personal
     ? 'Add a note or photo to light the first dot.'
     : 'Memories for your selected photograph will appear here.';
   const entries = get('memory-items');
   entries.replaceChildren();
 
-  for (const [index, memory] of (personal?.memories ?? []).entries()) {
+  for (const [index, memory] of memories.entries()) {
     const item = document.createElement('li');
     item.className = 'journal-entry';
     item.tabIndex = -1;
@@ -349,13 +353,7 @@ function renderMemoriesAndPhotos() {
       item.append(note);
     }
     if (memory.photo) {
-      const image = document.createElement('img');
-      image.className = 'entry-photo';
-      image.alt = 'Photograph attached to this memory';
-      image.loading = 'lazy';
-      image.src = URL.createObjectURL(memory.photo);
-      entryUrls.push(image.src);
-      item.append(image);
+      item.append(listingImage(memory.photo, 'Photograph attached to this memory', 'entry-photo'));
     }
     entries.append(item);
   }
@@ -407,9 +405,8 @@ function editPoint(point) {
   closeDraft();
   editingPoint = point;
   const memory = editedMemory();
-  draftPhoto = memory?.photo ?? null;
   noteInput.value = memory?.text ?? '';
-  updateAttachment();
+  setDraftPhoto(memory?.photo ?? null);
   get('form-title').textContent = memory ? 'Edit memory' : 'Add a memory';
   get('save-memory').textContent = memory ? 'Save changes' : 'Light the next dot';
   get('delete-memory').hidden = !memory;
@@ -495,10 +492,7 @@ photoInput.addEventListener('change', async () => {
   formError();
   try {
     const photo = await validatePhoto(file);
-    if (request === draftRequest) {
-      draftPhoto = photo;
-      updateAttachment();
-    }
+    if (request === draftRequest) setDraftPhoto(photo);
   } catch (error) {
     if (request === draftRequest) formError(errorMessage(error, 'This photograph could not be opened.'));
   } finally {
@@ -513,10 +507,9 @@ photoInput.addEventListener('change', async () => {
 get('remove-photo').addEventListener('click', () => {
   draftRequest += 1;
   preparingPhoto = false;
-  draftPhoto = null;
   photoInput.value = '';
   get('save-memory').disabled = busy;
-  updateAttachment();
+  setDraftPhoto(null);
 });
 
 async function prepareArtwork(file, previous = null) {
@@ -534,7 +527,7 @@ async function prepareArtwork(file, previous = null) {
   try {
     photo = previous ? file : await validatePhoto(file);
     const anchors = previous?.memories.map(memory => previous.points[memory.point]) ?? [];
-    const { samplePhoto } = await import('./stipple.js?v=photo-progress').catch(error => {
+    const { samplePhoto } = await import('./stipple.js?v=simpler-20261208').catch(error => {
       throw new Error('Photo processing could not load. Check your connection and reload this page.', { cause: error });
     });
     const sampled = await samplePhoto(photo, {

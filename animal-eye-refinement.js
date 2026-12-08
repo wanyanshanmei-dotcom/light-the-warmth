@@ -1,4 +1,4 @@
-import { animalInput, maskBounds, visibleAnimalEyes } from './animal-landmarks.js';
+import { animalInput, maskBounds, visibleAnimalEyes } from './animal-landmarks.js?v=simpler-20261208';
 
 const inputSide = 256;
 const heatmapSide = 64;

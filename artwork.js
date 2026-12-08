@@ -1,19 +1,15 @@
-const palette = Array.from({ length: 64 }, (_, index) => {
-  const tone = (index / 63) ** 1.18;
-  return `rgb(${Math.round(32 + tone * 164)} ${Math.round(33 + tone * 148)} ${Math.round(28 + tone * 122)})`;
-});
+function colorPalette(exponent, channels) {
+  return Array.from({ length: 64 }, (_, index) => {
+    const tone = (index / 63) ** exponent;
+    const rgb = channels.map(([base, range]) => Math.round(base + tone * range));
+    return `rgb(${rgb.join(' ')})`;
+  });
+}
 
-const lightPalette = Array.from({ length: 64 }, (_, index) => {
-  const tone = (index / 63) ** 0.87;
-  return `rgb(${Math.round(62 + tone * 191)} ${Math.round(47 + tone * 175)} ${Math.round(33 + tone * 153)})`;
-});
-
+const palette = colorPalette(1.18, [[32, 164], [33, 148], [28, 122]]);
+const lightPalette = colorPalette(0.87, [[62, 191], [47, 175], [33, 153]]);
+const stipplePalette = colorPalette(1, [[50, 132], [44, 119], [35, 101]]);
 const paletteIndex = tone => Math.round(tone * 63);
-
-const stipplePalette = Array.from({ length: 64 }, (_, index) => {
-  const tone = index / 63;
-  return `rgb(${Math.round(50 + tone * 132)} ${Math.round(44 + tone * 119)} ${Math.round(35 + tone * 101)})`;
-});
 
 function drawToneField(context, field, width, height) {
   const layer = document.createElement('canvas');
@@ -82,30 +78,7 @@ function drawInkPortrait(context, artwork, width, height, spacing) {
 export async function loadExample(source = new URL('assets/family-dog-points.json', document.baseURI)) {
   const response = await fetch(source);
   if (!response.ok) throw new Error('The example photograph could not be loaded.');
-  const sampled = await response.json();
-  return {
-    ...sampled,
-    isExample: true,
-    memories: [{
-      id: 'demo',
-      point: nearestPoint(sampled, 0.435, 0.535),
-      text: 'This light is a demonstration. A memory can hold another photograph, a few words, or both.',
-      photo: null,
-    }],
-  };
-}
-
-export function nearestPoint(artwork, x, y) {
-  let index = 0;
-  let distance = Infinity;
-  artwork.points.forEach((point, candidate) => {
-    const delta = ((point.x - x) * artwork.width) ** 2 + ((point.y - y) * artwork.height) ** 2;
-    if (delta < distance) {
-      distance = delta;
-      index = candidate;
-    }
-  });
-  return index;
+  return { ...await response.json(), isExample: true };
 }
 
 export function pointInPhoto(artwork, point) {
@@ -114,17 +87,21 @@ export function pointInPhoto(artwork, point) {
   return { x: left + point.x * (right - left), y: top + point.y * (bottom - top) };
 }
 
+function canvasSize({ width, height }) {
+  const scale = 1600 / Math.max(width, height);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
 export function drawArtwork(canvas, artwork, {
   litPoints = artwork.memories.map(memory => artwork.points[memory.point]),
   dotOpacity = 1,
 } = {}) {
-  const scale = 1600 / Math.max(artwork.width, artwork.height);
-  const width = Math.max(1, Math.round(artwork.width * scale));
-  const height = Math.max(1, Math.round(artwork.height * scale));
   const frame = artwork.frame;
-  const frameScale = frame ? 1600 / Math.max(frame.width, frame.height) : 1;
-  canvas.width = frame ? Math.max(1, Math.round(frame.width * frameScale)) : width;
-  canvas.height = frame ? Math.max(1, Math.round(frame.height * frameScale)) : height;
+  const size = canvasSize(artwork);
+  const { width, height } = size;
+  const frameSize = frame ? canvasSize(frame) : size;
+  canvas.width = frameSize.width;
+  canvas.height = frameSize.height;
   const context = canvas.getContext('2d');
   if (frame) {
     const { left, top, right, bottom } = artwork.crop;
@@ -144,11 +121,12 @@ export function drawArtwork(canvas, artwork, {
 function drawArtworkArea(context, artwork, width, height, litPoints, dotOpacity) {
   const spacing = Math.sqrt(width * height / artwork.points.length);
   const dotScale = Math.min(spacing, 13.5);
-  if (artwork.style === 'ink') {
-    drawInkPortrait(context, artwork, width, height, spacing);
-    drawMemoryLights(context, artwork, litPoints, width, height, spacing, dotScale);
-    return;
-  }
+  if (artwork.style === 'ink') drawInkPortrait(context, artwork, width, height, spacing);
+  else drawLegacyPortrait(context, artwork, width, height, dotScale, dotOpacity);
+  drawMemoryLights(context, artwork, litPoints, width, height, spacing, dotScale);
+}
+
+function drawLegacyPortrait(context, artwork, width, height, dotScale, dotOpacity) {
   const focused = !artwork.isExample && Number.isFinite(artwork.points[0]?.f);
   const hasToneField = !!artwork.toneField;
   const cells = 28;
@@ -159,6 +137,7 @@ function drawArtworkArea(context, artwork, width, height, litPoints, dotOpacity)
     for (const point of artwork.points) occupancy[cellIndex(point)] += 1;
   }
   const cellArea = width * height / (cells * cells);
+  const colors = hasToneField ? stipplePalette : palette;
   context.fillStyle = '#0d0f0c';
   context.fillRect(0, 0, width, height);
   if (hasToneField) drawToneField(context, artwork.toneField, width, height);
@@ -172,12 +151,9 @@ function drawArtworkArea(context, artwork, width, height, litPoints, dotOpacity)
       localScale = 0.46 * dotScale + 0.54 * Math.min(dotScale, localSpacing);
     }
     const radius = localScale * (hasToneField ? 0.16 + tone * 0.19 : 0.19 + tone * 0.31) * focusScale;
-    const colors = hasToneField ? stipplePalette : palette;
     paintDot(context, point.x * width, point.y * height, radius, colors[paletteIndex(tone)]);
   }
-
   context.globalAlpha = 1;
-  drawMemoryLights(context, artwork, litPoints, width, height, spacing, dotScale);
 }
 
 export function createArtworkPreview(canvas, artwork) {
@@ -208,26 +184,23 @@ function drawMemoryLights(context, artwork, points, width, height, spacing, dotS
     const y = point.y * height;
     context.drawImage(stamp, x - radius, y - radius, radius * 2, radius * 2);
   }
-  if (artwork.style === 'ink') {
-    for (const point of points) {
+  for (const point of points) {
+    const x = point.x * width;
+    const y = point.y * height;
+    if (artwork.style === 'ink') {
       const focus = (0.3 + 0.7 * (1 - point.t)) * (0.2 + 0.8 * (point.f ?? 1));
-      const x = point.x * width;
-      const y = point.y * height;
       const core = Math.max(1.5, dotScale * (0.20 + 0.13 * lightStrength));
       context.globalAlpha = lightStrength + (1 - lightStrength) * 0.63 * focus;
       paintDot(context, x, y, core, '#a25226');
       paintDot(context, x, y, core * 0.52, '#ffe0a4');
+    } else {
+      const tone = displayTone(artwork, point);
+      const coreTone = tone * 0.7 + 0.19 + 0.1 * lightStrength;
+      const focus = 1 - (1 - lightStrength) * (1 - (point.f ?? 1));
+      const coreRadius = Math.max(1.5, dotScale * (0.26 + 0.16 * tone + 0.09 * lightStrength)) * (0.5 + 0.5 * focus);
+      context.globalAlpha = (0.46 + 0.48 * lightStrength) * (0.46 + 0.54 * focus);
+      paintDot(context, x, y, coreRadius, lightPalette[paletteIndex(coreTone)]);
     }
-    context.globalAlpha = 1;
-    return;
-  }
-  for (const point of points) {
-    const tone = displayTone(artwork, point);
-    const coreTone = tone * 0.7 + 0.19 + 0.1 * lightStrength;
-    const focus = 1 - (1 - lightStrength) * (1 - (point.f ?? 1));
-    const coreRadius = Math.max(1.5, dotScale * (0.26 + 0.16 * tone + 0.09 * lightStrength)) * (0.5 + 0.5 * focus);
-    context.globalAlpha = (0.46 + 0.48 * lightStrength) * (0.46 + 0.54 * focus);
-    paintDot(context, point.x * width, point.y * height, coreRadius, lightPalette[paletteIndex(coreTone)]);
   }
   context.globalAlpha = 1;
 }

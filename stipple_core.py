@@ -111,6 +111,7 @@ def _feature_influence(width, height, faces):
     influence = array("f", [0]) * (width * height)
     for face in faces:
         strength = min(1, 0.18 / max(0.04, face["width"]))
+        face_width, face_height = face["width"] * width, face["height"] * height
         marks = [
             *((point, 0.14, 0.105, 1) for point in face["eyes"]),
             (face["nose"], 0.12, 0.14, 0.72),
@@ -119,8 +120,8 @@ def _feature_influence(width, height, faces):
         for point, spread_x, spread_y, mark_strength in marks:
             center_x = point["x"] * width
             center_y = point["y"] * height
-            scale_x = max(1.5, face["width"] * width * spread_x)
-            scale_y = max(1.5, face["height"] * height * spread_y)
+            scale_x = max(1.5, face_width * spread_x)
+            scale_y = max(1.5, face_height * spread_y)
             for y in range(max(0, floor(center_y - scale_y * 2)), min(height, ceil(center_y + scale_y * 2))):
                 dy = (y - center_y) / scale_y
                 for x in range(max(0, floor(center_x - scale_x * 2)), min(width, ceil(center_x + scale_x * 2))):
@@ -162,11 +163,11 @@ def _eyelid_fields(width, height, faces, tones):
                 continue
             upper_curve = upper_y / (upper_t * (1 - upper_t))
             lower_curve = lower_y / (lower_t * (1 - lower_t))
+            low_curve, high_curve = min(upper_curve, lower_curve), max(upper_curve, lower_curve)
             if area is None:
-                area = array("f", [0]) * (width * height)
-                rim = array("f", [0]) * (width * height)
-                opening_weight = array("f", [0]) * (width * height)
-                detail = array("f", [0]) * (width * height)
+                area, rim, opening_weight, detail = (
+                    array("f", [0]) * (width * height) for _ in range(4)
+                )
             support = max(2.5, 0.26 * span)
             line_width = max(0.8, min(2.1, 0.045 * span))
             pad = support + max(abs(upper_curve), abs(lower_curve)) / 4
@@ -182,8 +183,7 @@ def _eyelid_fields(width, height, faces, tones):
                         continue
                     curve = along * (1 - along)
                     normal = py * ux - px * uy
-                    low = min(upper_curve, lower_curve) * curve
-                    high = max(upper_curve, lower_curve) * curve
+                    low, high = low_curve * curve, high_curve * curve
                     distance = min(abs(normal - low), abs(normal - high))
                     index = y * width + x
                     area[index] = max(area[index], tightness * taper * _smoothstep(1 - distance / support))
@@ -246,9 +246,10 @@ def _attention_fields(width, height, faces, eye_guides):
                 add_eye(eye, spread_x, spread_y)
 
     # A corrected set of eye centers takes precedence, including on animal photos.
+    short_side = min(width, height)
+    spread_x, spread_y = max(3, 0.039 * short_side), max(2, 0.027 * short_side)
     for eye in eye_guides:
-        short_side = min(width, height)
-        add_eye(eye, max(3, 0.039 * short_side), max(2, 0.027 * short_side))
+        add_eye(eye, spread_x, spread_y)
     return eyes, hair
 
 
@@ -261,11 +262,13 @@ def _build_density(width, height, tones, foreground, faces, eye_guides=()):
     )
     density = array("f", [0]) * len(tones)
     ink = array("f", [0]) * len(tones)
-    fine_radius = max(1, _round_positive(min(width, height) * 0.004))
-    broad_radius = max(fine_radius + 2, _round_positive(min(width, height) * 0.022))
+    short_side = min(width, height)
+    fine_radius = max(1, _round_positive(short_side * 0.004))
+    broad_radius = max(fine_radius + 2, _round_positive(short_side * 0.022))
     means = _neighborhood_means(width, height, tones)
     fine_means = means(fine_radius)
     broad_means = means(broad_radius)
+    focus_total = 0
     for y in range(height):
         row = y * width
         north = max(0, y - 2) * width
@@ -305,7 +308,10 @@ def _build_density(width, height, tones, foreground, faces, eye_guides=()):
                 eye = max(eye * (1 - 0.89 * narrow), 0.55 * lid, visible_dark)
                 eyes[index] = eye
                 feature *= 1 - 0.71 * narrow
-            focus = _focus_weight(foreground[index]) if foreground is not None else 1
+            focus = 1
+            if foreground is not None:
+                focus = _focus_weight(foreground[index])
+                focus_total += focus
             if eye > 0:
                 # Follow nearby contrast at the original sampling resolution.
                 # A strong bright pixel in a dark eye keeps paper between dots.
@@ -332,7 +338,14 @@ def _build_density(width, height, tones, foreground, faces, eye_guides=()):
                 * (1 + feature * (0.6 + 2.0 * contrast) + 2.8 * eye)
                 * (1 - 0.76 * hair_weight * (1 - 0.56 * contrast))
             )
-    return density, ink, features, eyes, hair, narrow_eyes
+    # Keep the unrounded budget sum and the original row-major order.
+    fraction = 1
+    if foreground is not None:
+        # Browser masks end here. Count any extra entries as the original budget loop did.
+        for index in range(len(tones), len(foreground)):
+            focus_total += _focus_weight(foreground[index])
+        fraction = focus_total / len(foreground)
+    return density, ink, features, eyes, hair, narrow_eyes, fraction
 
 
 def _select_sites(width, height, density, features, count, eyes=None):
@@ -397,30 +410,28 @@ def _relax_sites(sites, width, height, density, nearest_sites, eyes=None):
         nearest = iter(nearest_sites(sites, width, height, stride, pass_number).to_py())
         offset = pass_number % stride
         for y in range(offset, height, stride):
+            row = y * width
             for x in range(offset, width, stride):
                 site = next(nearest)
-                weight = density[y * width + x]
+                weight = density[row + x]
+                index = site * 2
                 weights[site] += weight
-                sums[site * 2] += (x + 0.5) * weight
-                sums[site * 2 + 1] += (y + 0.5) * weight
+                sums[index] += (x + 0.5) * weight
+                sums[index + 1] += (y + 0.5) * weight
         for site, weight in enumerate(weights):
             if weight > 0:
-                sites[site * 2] += 0.79 * (sums[site * 2] / weight - sites[site * 2])
-                sites[site * 2 + 1] += 0.79 * (sums[site * 2 + 1] / weight - sites[site * 2 + 1])
+                index = site * 2
+                sites[index] += 0.79 * (sums[index] / weight - sites[index])
+                sites[index + 1] += 0.79 * (sums[index + 1] / weight - sites[index + 1])
     nearest_sites(sites, width, height, stride, 4)
 
 
 def sample_pixels(width, height, rgba, foreground, anchors, faces, nearest_sites, eye_guides=()):
     """Return the studio's artwork record, retaining the positions of saved memories."""
     tones = _pixel_tones(width, height, rgba)
-    density, ink, features, eyes, hair, narrow_eyes = _build_density(width, height, tones, foreground, faces, eye_guides)
-    fraction = 1
-    if foreground is not None:
-        # Keep the original left-to-right accumulation order.
-        total = 0
-        for confidence in foreground:
-            total += _focus_weight(confidence)
-        fraction = total / len(foreground)
+    density, ink, features, eyes, hair, narrow_eyes, fraction = _build_density(
+        width, height, tones, foreground, faces, eye_guides
+    )
     count = max(1800, _round_positive(POINT_COUNT * min(1, 0.49 + fraction)))
     sites = _select_sites(width, height, density, features, count, eyes)
     _relax_sites(sites, width, height, density, nearest_sites, eyes)
@@ -432,13 +443,16 @@ def sample_pixels(width, height, rgba, foreground, anchors, faces, nearest_sites
         point = {"x": x, "y": y, "t": 1 - ink[index]}
         if foreground is not None:
             point["f"] = _focus_weight(foreground[index])
-        if eyes is not None and eyes[index] > 0:
-            point["e"] = eyes[index]
-            point["r"] = 1 / sqrt(1 + 1.55 * eyes[index])
-        if narrow_eyes is not None and narrow_eyes[index] > 0:
-            point["r"] = max(0.45, point.get("r", 1) * (1 - 0.32 * narrow_eyes[index]))
-        if hair is not None and hair[index] > 0:
-            point["h"] = hair[index]
+        eye = eyes[index] if eyes is not None else 0
+        if eye > 0:
+            point["e"] = eye
+            point["r"] = 1 / sqrt(1 + 1.55 * eye)
+        narrow_eye = narrow_eyes[index] if narrow_eyes is not None else 0
+        if narrow_eye > 0:
+            point["r"] = max(0.45, point.get("r", 1) * (1 - 0.32 * narrow_eye))
+        hair_weight = hair[index] if hair is not None else 0
+        if hair_weight > 0:
+            point["h"] = hair_weight
         return point
 
     points = []
