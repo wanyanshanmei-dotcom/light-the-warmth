@@ -3,53 +3,85 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="See your photographs, their dot portraits, and the memories they hold.">
+  <meta name="description" content="Open a photograph, light a region and keep a memory in the place it belongs.">
   <title>Studio · The Warmth We Keep</title>
   <link rel="stylesheet" href="./style.css?v=photo-progress">
+  <style>
+    .region-status { color: var(--muted); font-size: .82rem; margin: 0; }
+    .portrait-caption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .8rem; }
+    .portrait-caption #portrait-help { color: var(--gold); margin-bottom: .4rem; }
+    #show-regions[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+    #portrait-view canvas { display: block; height: 100%; cursor: crosshair; }
+    #stage[data-zoomed="true"] canvas { cursor: grab; }
+    #stage[data-zoomed="true"] canvas:active { cursor: grabbing; }
+    #portrait-cursor { position: absolute; width: 14px; height: 14px; border: 1px solid var(--gold);
+      box-shadow: 0 0 0 1px #181917; pointer-events: none; transform: translate(-50%, -50%); }
+    .studio-dialog { position: fixed; padding: 0;
+      width: min(27rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto;
+      color: var(--ink); background: #211c15; border: 1px solid #67563e; border-radius: 6px;
+      box-shadow: 0 14px 48px #080604ad; }
+    .studio-dialog::backdrop { background: #100d0945; }
+    #memory-dialog { inset: auto 0 clamp(1rem, 8vh, 5rem); margin: 0 auto; }
+    #photo-dialog { inset: 0; margin: auto; height: fit-content; }
+    .studio-dialog form { margin: 0; border: 0; padding: clamp(1rem, 4vw, 1.4rem); }
+    .studio-dialog h2 { margin: 0 0 .7rem; font: 400 1.7rem/1.2 var(--serif); }
+    .studio-dialog h2:focus { outline: none; }
+    #photo-goal-row { display: flex; align-items: center; gap: .6rem; margin: .48rem 0 1rem; }
+    #photo-form-status:not(:empty) { margin-block: .8rem .35rem; }
+    #photo-dialog .photo-progress:not([hidden]) { margin: 0; }
+    .memory-attachment-picker { display: inline-flex; align-items: center; min-height: 44px; }
+    .region-settings { margin-block: .65rem .8rem; }
+    .region-settings input, #photo-goal { width: 5.7rem; min-height: 44px; padding: .4rem .6rem;
+      color: var(--ink); background: #1e1b16; border: 1px solid var(--line); border-radius: 4px; }
+  </style>
 </head>
 <body class="studio-page">
   <header class="site-header shell">
-    <a class="quiet-link" href="./index.html#example">Artist’s example</a>
+    <a class="quiet-link" href="https://wanyanshanmei-dotcom.github.io/the-warmth-we-keep-dot-portrait/">Dot portrait edition</a>
   </header>
   <main class="shell studio">
     <h1>The Warmth We Keep</h1>
     <p id="status" class="status" role="status"></p>
-    <progress id="photo-progress" class="photo-progress" aria-label="Photograph preparation" aria-describedby="status" value="0" max="100" hidden></progress>
     <noscript><p class="status">Enable JavaScript to create a portrait.</p></noscript>
-    <div id="photo-retry" class="photo-retry action-row" hidden>
-      <button type="button" id="retry-focus" class="button-primary">Retry subject focus</button>
-      <button type="button" id="retry-full">Continue without subject focus</button>
-    </div>
-
     <div id="journal" class="photo-workspace">
       <section class="photo-library" aria-labelledby="library-title">
         <h2 id="library-title">Your photographs</h2>
-        <label id="choose-photo" class="button button-primary photo-picker">
-          Add a photo
-          <input type="file" id="main-photo" accept="image/*" disabled>
-        </label>
+        <button type="button" id="choose-photo" class="button-primary photo-picker" aria-haspopup="dialog" disabled>Add a photo</button>
         <figure id="original-preview" class="original-preview" hidden>
           <figcaption>Original photograph</figcaption>
           <img id="original-photo" alt="">
         </figure>
         <ul id="journal-photos" class="photo-list" aria-label="Saved photographs"></ul>
+        <details id="local-tools" class="photo-settings">
+          <summary>Photo and backup settings</summary>
+          <p>Photographs and memories are saved in this browser.</p>
+          <form id="region-settings" class="region-settings action-row" hidden>
+            <label for="region-count">Memories for this photo</label>
+            <input id="region-count" name="regions" type="number" inputmode="numeric" min="1" step="1" required>
+            <button type="submit" class="text-button">Apply</button>
+            <p class="region-status">Each count keeps its own set of memories.</p>
+          </form>
+          <div class="action-row">
+            <button type="button" id="export-backup" class="text-button" hidden>Download backup</button>
+            <button type="button" id="import-backup" class="text-button">Import a backup</button>
+          </div>
+        </details>
       </section>
 
       <section class="portrait-panel" aria-labelledby="portrait-title">
         <h2 id="portrait-title">Portrait</h2>
-        <p id="photo-title" class="photo-title" hidden></p>
-        <div id="portrait-empty" class="portrait-empty">
-          <p>Add a photo to make your first portrait.</p>
-        </div>
         <div id="portrait-view" hidden>
-          <div id="stage" class="artwork stage" role="group" aria-label="Stippled portrait" aria-busy="true">
+          <div class="portrait-caption">
+            <p id="photo-title" class="photo-title"></p>
+            <p id="portrait-help" class="region-status">Pick anywhere to start</p>
+          </div>
+          <div id="stage" class="artwork stage" role="group" aria-label="Interactive portrait" aria-busy="true">
             <div class="portrait-viewport">
               <div id="image-layer" class="image-layer">
-                <canvas id="picture" role="img" aria-label="Photograph rendered as a field of dots"></canvas>
-                <div id="markers" class="markers"></div>
+                <canvas id="picture" role="img" tabindex="0" aria-label="Move with the arrow keys, hold Shift for smaller steps, and select with Enter"></canvas>
+                <span id="portrait-cursor" aria-hidden="true" hidden></span>
               </div>
             </div>
-            <span id="memory-spark" class="memory-spark" aria-hidden="true"></span>
           </div>
           <div class="stage-tools">
             <div class="zoom-controls" role="group" aria-label="Portrait zoom">
@@ -57,11 +89,10 @@
               <button type="button" id="zoom-reset" aria-label="Reset zoom"><span id="zoom-level">100%</span></button>
               <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
             </div>
+            <button type="button" id="show-regions" class="text-button" aria-pressed="false">How it divides</button>
+            <p id="lit-progress" class="region-status" aria-live="polite"></p>
           </div>
-          <div id="focus-reminder" class="focus-reminder" hidden>
-            <p>Subject focus is off.</p>
-            <button type="button" id="apply-focus" class="text-button">Apply subject focus</button>
-          </div>
+          <p id="diagram-help" class="region-status" hidden>Each pixel belongs to its nearest seed. These lines show where that nearest seed changes.</p>
         </div>
       </section>
 
@@ -70,69 +101,51 @@
           <h2 id="memories-title">Memories</h2>
           <span id="photo-count" hidden></span>
         </div>
-        <button type="button" id="add-memory" class="button-primary" hidden>Add a memory</button>
-        <p id="entries-empty">Memories for your selected photograph will appear here.</p>
-        <form id="memory-form" class="memory-editor" hidden>
-          <h3 id="form-title">Add a memory</h3>
-          <label class="field-label" for="memory-text">Note</label>
-          <textarea id="memory-text" rows="4" maxlength="4000"></textarea>
-          <label class="field-label" for="memory-file">Attach a photo</label>
-          <input id="memory-file" type="file" accept="image/*">
-          <div id="attachment" class="attachment" hidden>
-            <img id="attachment-preview" alt="Photo selected for this memory">
-            <button type="button" id="remove-photo" class="text-button">Remove photo</button>
-          </div>
-          <p id="form-error" class="status" role="alert"></p>
-          <div class="action-row">
-            <button type="submit" id="save-memory" class="button-primary">Light the next dot</button>
-            <button type="button" id="cancel-memory">Cancel</button>
-            <button type="button" id="delete-memory" class="text-button" hidden>Delete memory</button>
-          </div>
-        </form>
         <ol id="memory-items" class="memory-entries"></ol>
-        <details id="local-tools" class="photo-settings">
-          <summary>Photo and backup settings</summary>
-          <p>Photographs and memories are saved in this browser.</p>
-          <label class="subject-setting"><input type="checkbox" id="focus-subject" checked> Focus on the subject</label>
-          <p>The studio locates eyes automatically.</p>
-          <div class="action-row">
-            <button type="button" id="refresh-photo" class="text-button" hidden>Reprocess this photo</button>
-            <button type="button" id="export-backup" class="text-button" hidden>Download backup</button>
-            <button type="button" id="import-backup" class="text-button">Import a backup</button>
-          </div>
-        </details>
       </section>
     </div>
 
     <input type="file" id="backup-file" accept=".json,application/json" hidden>
   </main>
-  <script>
-    (() => {
-      const status = document.getElementById('status');
-      function showStudioLink(message, title, href) {
-        const link = document.createElement('a');
-        link.href = href;
-        link.textContent = title;
-        status.replaceChildren(message + ' ', link);
-      }
-
-      if (location.protocol === 'file:') {
-        const online = 'https://wanyanshanmei-dotcom.github.io/light-the-warmth/studio.html';
-        showStudioLink('The studio is served from its website.', 'Open the online studio', online);
-        location.replace(online);
-        return;
-      }
-
-      const loadingMessage = 'Loading the photo studio…';
-      status.textContent = loadingMessage;
-      import('./studio.js?v=simpler-20261208').then(() => {
-        document.getElementById('main-photo').disabled = false;
-        if (status.textContent === loadingMessage) status.textContent = '';
-      }).catch(error => {
-        console.error('Could not start the photo studio', error);
-        showStudioLink('The studio could not start.', 'Reload the studio', location.href);
-      });
-    })();
-  </script>
+  <dialog id="photo-dialog" class="studio-dialog" aria-labelledby="photo-dialog-title">
+    <form id="photo-form">
+      <h2 id="photo-dialog-title" tabindex="-1" autofocus>Add a photo</h2>
+      <label for="photo-goal">Memories to reveal the whole photo</label>
+      <div id="photo-goal-row">
+        <input id="photo-goal" type="number" inputmode="numeric" min="1" step="1" aria-describedby="photo-goal-range" required>
+        <span id="photo-goal-range" class="region-status"></span>
+      </div>
+      <div class="action-row">
+        <button type="submit" id="pick-photo" class="button-primary">Choose photo</button>
+        <button type="button" id="cancel-photo">Cancel</button>
+      </div>
+      <input type="file" id="main-photo" aria-label="Choose photo" accept="image/*" hidden>
+      <p id="photo-form-status" class="status" role="status"></p>
+      <progress id="photo-progress" class="photo-progress" aria-label="Photograph preparation" aria-describedby="photo-form-status" value="0" max="100" hidden></progress>
+    </form>
+  </dialog>
+  <dialog id="memory-dialog" class="studio-dialog" aria-labelledby="memory-title">
+    <form id="memory-form" class="memory-editor">
+      <h2 id="memory-title" tabindex="-1" autofocus>Add a memory</h2>
+      <textarea id="memory-text" aria-label="Memory" rows="3" maxlength="4000" required></textarea>
+      <label class="text-button photo-picker memory-attachment-picker">
+        Attach a photo
+        <input id="memory-file" type="file" accept="image/*">
+      </label>
+      <div id="attachment" class="attachment" hidden>
+        <img id="attachment-preview" alt="Photo selected for this memory">
+        <button type="button" id="remove-photo" class="text-button">Remove photo</button>
+      </div>
+      <p id="form-error" class="status" role="alert"></p>
+      <div class="action-row">
+        <button type="submit" id="save-memory" class="button-primary">Save &amp; light</button>
+        <button type="button" id="cancel-memory">Cancel</button>
+        <button type="button" id="delete-memory" class="text-button" hidden>Delete memory</button>
+      </div>
+    </form>
+  </dialog>
+  <script defer src="./voronoi-portrait.js"></script>
+  <script defer src="./voronoi-journal.js"></script>
+  <script defer src="./studio-voronoi.js"></script>
 </body>
 </html>
