@@ -1,6 +1,6 @@
 # The Warmth We Keep
 
-[Voronoi memory studio](https://wanyanshanmei-dotcom.github.io/light-the-warmth/) · [Original dot portrait edition](https://wanyanshanmei-dotcom.github.io/the-warmth-we-keep-dot-portrait/) · [Dot portrait source](https://github.com/wanyanshanmei-dotcom/the-warmth-we-keep-dot-portrait)
+[Voronoi memory studio](https://wanyanshanmei-dotcom.github.io/light-the-warmth/) · [Artist’s example](https://wanyanshanmei-dotcom.github.io/light-the-warmth/example.html) · [Original dot portrait edition](https://wanyanshanmei-dotcom.github.io/the-warmth-we-keep-dot-portrait/) · [Dot portrait source](https://github.com/wanyanshanmei-dotcom/the-warmth-we-keep-dot-portrait)
 
 Add a photo and choose how many memories will reveal the whole picture. The studio starts with a soft veil. Select any part of the photograph to preview its original color, then save a memory to keep that region lit.
 
