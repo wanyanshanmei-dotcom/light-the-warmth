@@ -8,4 +8,4 @@ Each image pixel belongs to its nearest hidden seed. A Gaussian blend softens th
 
 Photos and memories are stored on your device. Download a backup to move a collection to another browser. The dot portrait edition reads its original collection and uses its own backups.
 
-`studio.html` is the main entry point. The root `index.html` opens it. The current studio uses `studio-voronoi.js`, `voronoi-portrait.js`, `voronoi-journal.js`, and the shared `style.css`. GitHub Pages publishes from `main` at the repository root.
+The home page opens with the seaside childhood example. `studio.html` opens the studio for your own photographs. The current studio uses `studio-voronoi.js`, `voronoi-portrait.js`, `voronoi-journal.js`, and the shared `style.css`. GitHub Pages publishes from `main` at the repository root.

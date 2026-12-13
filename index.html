@@ -3,16 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="0; url=./studio.html">
-  <meta name="description" content="Open a photograph, light a region and keep a memory in the place it belongs.">
-  <link rel="canonical" href="https://wanyanshanmei-dotcom.github.io/light-the-warmth/studio.html">
-  <link rel="stylesheet" href="./style.css?v=photo-progress">
+  <meta name="description" content="Bring a photograph into focus, one memory at a time.">
   <title>The Warmth We Keep · Shanmei Wanyan</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./voronoi-example.css">
+  <script src="./voronoi-portrait.js" defer></script>
+  <script src="./voronoi-example.js" defer></script>
 </head>
-<body>
-  <main class="shell studio">
-    <h1>The Warmth We Keep</h1>
-    <a class="button button-primary" href="./studio.html">Open the studio</a>
+<body class="portfolio-page">
+  <main class="shell">
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-copy">
+        <h1 id="title">The Warmth<br>We Keep</h1>
+        <p>Choose a place in a photograph. Leave a memory to bring that part into focus.</p>
+      </div>
+      <figure class="cover example-cover" id="example" aria-labelledby="seaside-caption">
+        <div id="example-picture" class="artwork example-art" data-source="./assets/seaside-childhood.webp">
+          <img id="example-still" src="./assets/seaside-voronoi.webp" width="800" height="600" alt="A childhood photograph by the sea, with parts of the left side in focus." fetchpriority="high">
+          <canvas id="example-canvas" width="800" height="600" tabindex="0" aria-label="Interactive photograph by the sea" aria-describedby="example-keyboard" hidden></canvas>
+          <span id="example-cursor" class="example-cursor" aria-hidden="true" hidden></span>
+        </div>
+        <figcaption>
+          <div class="example-tools">
+            <div>
+              <p id="seaside-caption" class="example-caption">Artist’s example · Seaside childhood</p>
+              <p id="example-instructions" class="example-status">Tap the photograph to bring more of it into focus.</p>
+            </div>
+            <output id="example-count" aria-live="polite">50 / 100 areas lit</output>
+            <div id="example-actions" class="action-row" hidden>
+              <button id="example-geometry" type="button" aria-pressed="false">Show regions</button>
+              <button id="example-reset" type="button">Reset</button>
+            </div>
+          </div>
+          <p id="example-status" class="example-status" role="status" hidden></p>
+        </figcaption>
+        <span id="example-keyboard" class="visually-hidden">Use the arrow keys to move across the photograph, then press Enter or Space to light that area.</span>
+      </figure>
+      <div class="hero-action"><a class="button button-primary" href="./studio.html">Try it for yourself</a></div>
+    </section>
   </main>
 </body>
 </html>
