@@ -146,14 +146,15 @@
 
     const muted = new ImageData(width, height);
     const veil = .22;
+    const unlitBrightness = .76;
     for (let i = 0; i < data.length; i += 4) {
       const r = vertical[i];
       const g = vertical[i + 1];
       const b = vertical[i + 2];
       const gray = .2126 * r + .7152 * g + .0722 * b;
-      muted.data[i] = (.70 * r + .30 * gray) * (1 - veil) + 232 * veil;
-      muted.data[i + 1] = (.70 * g + .30 * gray) * (1 - veil) + 214 * veil;
-      muted.data[i + 2] = (.70 * b + .30 * gray) * (1 - veil) + 189 * veil;
+      muted.data[i] = unlitBrightness * ((.70 * r + .30 * gray) * (1 - veil) + 232 * veil);
+      muted.data[i + 1] = unlitBrightness * ((.70 * g + .30 * gray) * (1 - veil) + 214 * veil);
+      muted.data[i + 2] = unlitBrightness * ((.70 * b + .30 * gray) * (1 - veil) + 189 * veil);
       muted.data[i + 3] = data[i + 3];
     }
     return muted;
