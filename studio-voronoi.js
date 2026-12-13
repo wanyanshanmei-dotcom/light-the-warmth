@@ -59,7 +59,7 @@
   const failureText = error => error instanceof Error ? error.message : 'This action could not be completed.';
 
   function updateSave() {
-    get('save-memory').disabled = busy || validatingAttachment || !note.value.trim();
+    get('save-memory').disabled = busy || validatingAttachment || (!note.value.trim() && !attachment);
   }
 
   function setBusy(value) {
@@ -466,8 +466,8 @@
     event.preventDefault();
     if (busy || validatingAttachment || editingRegion === null) return;
     const text = note.value.trim();
-    if (!text) {
-      formError('Write a memory to keep this region lit.');
+    if (!text && !attachment) {
+      formError('Write a note or attach a photo to keep this region lit.');
       return;
     }
     const previous = editedMemory();

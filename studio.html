@@ -37,7 +37,7 @@
 </head>
 <body class="studio-page">
   <header class="site-header shell">
-    <a class="quiet-link" href="./#example">Artist’s example</a>
+    <a class="quiet-link" href="./index.html#example">Artist’s example</a>
   </header>
   <main class="shell studio">
     <h1>The Warmth We Keep</h1>
@@ -127,7 +127,7 @@
   <dialog id="memory-dialog" class="studio-dialog" aria-labelledby="memory-title">
     <form id="memory-form" class="memory-editor">
       <h2 id="memory-title" tabindex="-1" autofocus>Add a memory</h2>
-      <textarea id="memory-text" aria-label="Memory" rows="3" maxlength="4000" required></textarea>
+      <textarea id="memory-text" aria-label="Memory note (optional)" placeholder="Write a note or attach a photo" rows="3" maxlength="4000"></textarea>
       <label class="text-button photo-picker memory-attachment-picker">
         Attach a photo
         <input id="memory-file" type="file" accept="image/*">
@@ -146,6 +146,6 @@
   </dialog>
   <script defer src="./voronoi-portrait.js?v=haze-dark"></script>
   <script defer src="./voronoi-journal.js"></script>
-  <script defer src="./studio-voronoi.js"></script>
+  <script defer src="./studio-voronoi.js?v=photo-memory"></script>
 </body>
 </html>
